@@ -22,7 +22,7 @@ cd /srv/ler
 cp .env.example .env
 nano .env            # set LIBRARY_PATH, PUID, PGID (see §3)
 mkdir -p data
-sudo chown "$(grep ^PUID .env | cut -d= -f2):$(grep ^PGID .env | cut -d= -f2)" data
+sudo chown "$(grep ^PUID .env | cut -d= -f2):$(grep ^PGID .env | cut -d= -f2)" data   # Linux only
 docker compose up -d --build
 ```
 
@@ -34,7 +34,7 @@ Copy the catalogue database made by the libcat scripts into `./data`, then impor
 
 ```bash
 cp /path/to/catalog.sqlite data/catalog.sqlite
-docker compose exec ler python -m app.cli import-catalog /data/catalog.sqlite
+docker compose exec libcat python -m app.cli import-catalog /data/catalog.sqlite
 ```
 
 The import loads works, files, series, themes, alternative copies and the extracted text. It then builds the search index and writes the CSVs. Run it again with `--replace` to start over from a new catalogue; this erases any edits made on the site. After the first import, the website itself is the master copy.
@@ -44,7 +44,7 @@ The catalogue's file paths are relative to the library root, so they work unchan
 ### Create the first administrator
 
 ```bash
-docker compose exec -it ler python -m app.cli create-admin yourname
+docker compose exec -it libcat python -m app.cli create-admin yourname
 ```
 
 It asks for the password (at least 10 characters) in the terminal, so the password never appears in a file or in your shell history. Add more people afterwards in **Settings › Users** on the site.
@@ -95,6 +95,19 @@ id -u rslsync; id -g rslsync           # or ask the Resilio user directly
 
 Renames and moves sync to the other Resilio peers like any other change. Resilio's own `.sync` folder and other dot-files are ignored.
 
+### macOS (Docker Desktop), library on another disk or a network share
+
+A library such as `/Volumes/OTTO/Biblioteca` works as long as Docker Desktop is allowed to reach it:
+
+1. **Docker Desktop › Settings › Resources › File sharing** must list `/Volumes` (it does by default). If you removed it, add it back and choose *Apply & restart*.
+2. **macOS privacy:** the first time the container touches the disk, macOS asks whether Docker may access files on a removable or network volume. Click *Allow*. If you missed the prompt, go to **System Settings › Privacy & Security › Files and Folders › Docker** and turn on *Removable Volumes* or *Network Volumes*, depending on the disk. Turning on *Full Disk Access* for Docker also works.
+3. **Ownership:** Docker Desktop runs every container file operation as the Mac user running Docker, so PUID/PGID don't matter. The library only needs to be writable by that Mac user in Finder. For a disk formatted APFS or Mac OS Extended, ticking *Ignore ownership on this volume* in the disk's Get Info window avoids surprises. exFAT disks have no owners at all.
+4. **The disk must be mounted before the container starts.** The compose file refuses to start the container when `LIBRARY_PATH` doesn't exist, instead of creating an empty folder. After mounting the disk, run `docker compose up -d`.
+5. **Keep `./data` on the internal disk.** The SQLite database must not live on a network share.
+
+Then open **Settings › Diagnostics**: the read/write/delete probes for the library root, an area folder and `_BIN` should all show ✓.
+
+
 ---
 
 ## 4. Everyday use
@@ -125,7 +138,7 @@ New files dropped into the library appear after **Settings › Catalog › Scan 
 Everything is in `./data`. A consistent copy while the app is running:
 
 ```bash
-docker compose exec ler python -c "import sqlite3; s=sqlite3.connect('/data/library.sqlite'); d=sqlite3.connect('/data/backup.sqlite'); s.backup(d)"
+docker compose exec libcat python -c "import sqlite3; s=sqlite3.connect('/data/library.sqlite'); d=sqlite3.connect('/data/backup.sqlite'); s.backup(d)"
 ```
 
 Then copy `data/backup.sqlite` (plus `data/csv/` if you want the CSVs) somewhere safe. The `covers/` folder is a cache and is rebuilt on demand.
@@ -134,7 +147,7 @@ Then copy `data/backup.sqlite` (plus `data/csv/` if you want the CSVs) somewhere
 
 ## 6. Command line
 
-Run these as `docker compose exec ler python -m app.cli <command>`:
+Run these as `docker compose exec libcat python -m app.cli <command>`:
 
 | Command | What it does |
 |---|---|
@@ -148,7 +161,7 @@ Run these as `docker compose exec ler python -m app.cli <command>`:
 | `reindex` | rebuild the full-text index |
 | `csv` | rewrite `data/csv/*.csv` |
 
-Logs: `docker compose logs -f ler`. Warnings and errors are also shown in Settings › Diagnostics.
+Logs: `docker compose logs -f libcat`. Warnings and errors are also shown in Settings › Diagnostics.
 
 ---
 
