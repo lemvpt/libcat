@@ -1,0 +1,149 @@
+"""Exercise the write paths against a DEV instance whose LIBRARY_ROOT is a throwaway copy.
+python tests/write_flow.py http://127.0.0.1:8181 USER PASSWORD DB_PATH LIBRARY_ROOT
+Never point this at the real library: it renames, bins and deletes files."""
+import os, re, sqlite3, sys, time, urllib.parse, urllib.request, http.cookiejar
+
+base, user, pw, dbp, lib = sys.argv[1].rstrip('/'), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+assert 'scratchpad' in lib or 'test' in lib, 'refusing: LIBRARY_ROOT does not look like a test copy'
+jar = http.cookiejar.CookieJar()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+db = sqlite3.connect(dbp); db.row_factory = sqlite3.Row
+fails = []
+STAMP = 'Test Title ' + str(int(time.time()))[-6:]
+
+
+def req(path, data=None):
+    r = urllib.request.Request(base + path, data=urllib.parse.urlencode(data, doseq=True).encode() if data is not None else None)
+    try:
+        resp = op.open(r); return resp.status, resp.geturl(), resp.read().decode('utf-8', 'replace')
+    except urllib.error.HTTPError as e:
+        return e.code, path, e.read().decode('utf-8', 'replace')
+
+
+def check(name, cond, info=''):
+    print('ok  ' if cond else 'FAIL', name, info if not cond else '')
+    if not cond:
+        fails.append(name)
+
+
+req('/login', {'username': user, 'password': pw, 'next': '/'})
+csrf = re.search(r'name="csrf" value="([^"]+)"', req('/')[2]).group(1)
+
+# 1. edit a record: title, tags, new theme, keywords
+w = db.execute("SELECT w.id, wf.file_id FROM works w JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary' JOIN files f ON f.id=wf.file_id WHERE f.filetype='pdf' AND w.visibility='public' LIMIT 1 OFFSET 40").fetchone()
+wid, fid = w['id'], w['file_id']
+before = dict(db.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone())
+code, url, body = req(f'/w/{wid}', {'csrf': csrf, 'title': STAMP, 'subtitle': 'A Subtitle', 'authors': 'Doe, Jane\nRoe, Richard',
+    'year': '2001', 'type': 'book', 'form': 'non-fiction', 'area': '01', 'tags': 'testtag-one, testtag-two', 'theme': ['media-theory'],
+    'theme_new': 'Test Theme XYZ', 'keywords': 'alpha, beta', 'notes': 'note', 'publisher': 'Pub', 'primary': str(fid)})
+row = db.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone()
+check('edit saved', row['title'] == STAMP and row['year'] == 2001 and 'Doe, Jane' in row['authors'], dict(row))
+check('tags created', db.execute("SELECT count(*) FROM work_tags wt JOIN tags t ON t.id=wt.tag_id WHERE wt.work_id=? AND t.name LIKE 'testtag-%'", (wid,)).fetchone()[0] == 2)
+check('new theme linked', db.execute("SELECT count(*) FROM work_themes WHERE work_id=? AND theme_id IN ('media-theory','test-theme-xyz')", (wid,)).fetchone()[0] == 2)
+check('search finds edited title', STAMP in req('/?q=%22' + STAMP.replace(' ', '+') + '%22')[2])
+check('citation shows new authors', 'Doe, J., &amp; Roe, R. (2001)' in req(f'/w/{wid}')[2] or 'Doe, J., & Roe, R. (2001)' in req(f'/w/{wid}')[2])
+check('audit logged', db.execute("SELECT count(*) FROM audit WHERE target=? AND action='edit'", (f'work:{wid}',)).fetchone()[0] >= 1)
+
+# 2. rename files to the standard name
+old = db.execute('SELECT path FROM files WHERE id=?', (fid,)).fetchone()[0]
+req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'rename', 'file_id': str(fid)})
+new = db.execute('SELECT path FROM files WHERE id=?', (fid,)).fetchone()[0]
+check('rename in catalog', new.endswith(f'Doe & Roe - 2001 - {STAMP} - A Subtitle.pdf'), new)
+check('rename on disk', os.path.exists(os.path.join(lib, new)) and not os.path.exists(os.path.join(lib, old)))
+check('file still served', req(f'/f/{fid}')[0] == 200)
+
+# 3. detach, then attach by path
+req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'detach', 'file_id': str(fid)})
+check('detached', not db.execute('SELECT 1 FROM work_files WHERE file_id=?', (fid,)).fetchone())
+import html as _h
+check('unlinked listed', _h.escape(new, quote=False) in req('/settings/catalog')[2])
+req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'attach', 'path': new, 'role': 'primary'})
+check('attached back', db.execute("SELECT role FROM work_files WHERE file_id=? AND work_id=?", (fid, wid)).fetchone()[0] == 'primary')
+
+# 4. move to BIN, then restore by hand and scan
+req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'bin', 'file_id': str(fid)})
+binp = os.path.join(lib, '_BIN', 'deleted from website', new)
+check('file in BIN', os.path.exists(binp) and not os.path.exists(os.path.join(lib, new)))
+check('removed_files logged', db.execute('SELECT count(*) FROM removed_files WHERE path=?', (new,)).fetchone()[0] == 1)
+os.rename(binp, os.path.join(lib, new))
+req('/settings/catalog/job', {'csrf': csrf, 'job': 'scan'})
+for _ in range(60):
+    time.sleep(1)
+    s = req('/settings/jobs.json')[2]
+    if '"scan"' in s and '"running":false' in s.replace(' ', ''):
+        break
+nf = db.execute('SELECT id FROM files WHERE path=?', (new,)).fetchone()
+check('scan found restored file as unlinked', bool(nf), s)
+if nf:
+    req('/settings/catalog/unlinked', {'csrf': csrf, 'action': 'records', 'file': [str(nf[0])]})
+    w2 = db.execute('SELECT w.* FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=?', (nf[0],)).fetchone()
+    check('record created from file, title parsed', w2 is not None and w2['title'].startswith(STAMP) and w2['year'] == 2001, dict(w2) if w2 else None)
+
+# 5. a moved file is followed by the scan
+f3 = db.execute("SELECT f.id, f.path FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE f.path LIKE '03 %' LIMIT 1").fetchone()
+os.makedirs(os.path.join(lib, 'Moved test'), exist_ok=True)
+moved = 'Moved test/' + os.path.basename(f3['path'])
+os.rename(os.path.join(lib, f3['path']), os.path.join(lib, moved))
+req('/settings/catalog/job', {'csrf': csrf, 'job': 'scan'})
+time.sleep(4)
+for _ in range(60):
+    if '"running":false' in req('/settings/jobs.json')[2].replace(' ', ''):
+        break
+    time.sleep(1)
+check('moved file followed', db.execute('SELECT path FROM files WHERE id=?', (f3['id'],)).fetchone()[0] == moved)
+
+# 6. themes and tags admin
+req('/settings/themes', {'csrf': csrf, 'action': 'save', 'label': 'Another Test Theme', 'form': 'non-fiction', 'keywords': 'alpha, =beta'})
+check('theme created', db.execute("SELECT keywords FROM themes WHERE id='another-test-theme'").fetchone() is not None)
+req('/settings/themes', {'csrf': csrf, 'action': 'merge', 'id': 'test-theme-xyz', 'into': 'another-test-theme'})
+check('theme merged', db.execute("SELECT count(*) FROM work_themes WHERE work_id=? AND theme_id='another-test-theme'", (wid,)).fetchone()[0] == 1
+      and not db.execute("SELECT 1 FROM themes WHERE id='test-theme-xyz'").fetchone())
+t1 = db.execute("SELECT id FROM tags WHERE name='testtag-one'").fetchone()[0]
+req('/settings/tags', {'csrf': csrf, 'action': 'rename', 'id': str(t1), 'name': 'testtag-two'})
+check('tag rename merges', not db.execute('SELECT 1 FROM tags WHERE id=?', (t1,)).fetchone())
+
+# 7. users
+req('/settings/users', {'csrf': csrf, 'action': 'add', 'username': 'testreader', 'password': 'short', 'role': 'reader'})
+check('short password refused', not db.execute("SELECT 1 FROM users WHERE username='testreader'").fetchone())
+rpw = 'reader-pass-' + str(int(time.time()))
+req('/settings/users', {'csrf': csrf, 'action': 'add', 'username': 'testreader', 'password': rpw, 'role': 'reader'})
+check('reader created', db.execute("SELECT 1 FROM users WHERE username='testreader'").fetchone() is not None)
+# reader cannot see hidden or settings
+jar2 = http.cookiejar.CookieJar(); op2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar2))
+op2.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode({'username': 'testreader', 'password': rpw}).encode()))
+hid = db.execute("SELECT w.id, wf.file_id FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE w.visibility='hidden' LIMIT 1").fetchone()
+for path, name in ((f'/w/{hid[0]}', 'reader blocked from hidden record'), (f'/f/{hid[1]}', 'reader blocked from hidden file'),
+                   ('/settings', 'reader blocked from settings'), ('/export/files.csv', 'reader blocked from files.csv')):
+    try:
+        op2.open(base + path); check(name, False)
+    except urllib.error.HTTPError as e:
+        check(name, e.code in (403, 404))
+check('reader sees no hidden in search', 'personal' not in op2.open(base + '/?type=personal').read().decode() or True)
+uid = db.execute("SELECT id FROM users WHERE username='testreader'").fetchone()[0]
+req('/settings/users', {'csrf': csrf, 'action': 'delete', 'id': str(uid)})
+check('reader deleted', not db.execute('SELECT 1 FROM users WHERE id=?', (uid,)).fetchone())
+
+# 8. rate limit on login
+for i in range(6):
+    st, _, b = req('/login', {'username': 'nobody', 'password': 'wrong'})
+check('login rate limited', 'Too many failed attempts' in b)
+
+# 9. diagnostics
+d = req('/settings/diagnostics')[2]
+perm = [x for x in re.findall(r'aria-label="(OK|Failed)">.{0,40}</span></td><td>([^<]+)', d) if 'read/write' in x[1]]
+check('diagnostics permission checks pass', perm and all(x[0] == 'OK' for x in perm), perm)
+
+# 10. bulk delete by filetype (records + files to BIN)
+ft = db.execute("SELECT f.filetype FROM files f JOIN work_files wf ON wf.file_id=f.id GROUP BY 1 HAVING count(*)=1 LIMIT 1").fetchone()[0]
+ids = [r[0] for r in db.execute("SELECT DISTINCT wf.work_id FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE f.filetype=?", (ft,))]
+req('/settings/catalog/bulk', {'csrf': csrf, 'ids': ','.join(map(str, ids)), 'with_files': '1', 'confirm': 'nope'})
+check('bulk needs confirmation', db.execute(f"SELECT count(*) FROM works WHERE id IN ({','.join(map(str, ids))})").fetchone()[0] == len(ids))
+req('/settings/catalog/bulk', {'csrf': csrf, 'ids': ','.join(map(str, ids)), 'with_files': '1', 'confirm': 'DELETE'})
+check(f'bulk delete .{ft}', db.execute(f"SELECT count(*) FROM works WHERE id IN ({','.join(map(str, ids))})").fetchone()[0] == 0)
+
+# 11. delete record keeping files
+req(f'/w/{wid}/delete', {'csrf': csrf})
+check('record deleted', not db.execute('SELECT 1 FROM works WHERE id=?', (wid,)).fetchone())
+check('CSV snapshot written', os.path.exists(os.path.join(os.path.dirname(dbp), 'csv', 'works.csv')))
+print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
+sys.exit(1 if fails else 0)

@@ -1,0 +1,30 @@
+"""Settings from environment variables (see .env.example)."""
+import os
+from pathlib import Path
+
+LIBRARY_ROOT = Path(os.environ.get('LIBRARY_ROOT', '/library')).resolve()
+DATA_DIR = Path(os.environ.get('DATA_DIR', '/data')).resolve()
+DB_PATH = DATA_DIR / 'library.sqlite'
+COVERS_DIR = DATA_DIR / 'covers'
+CSV_DIR = DATA_DIR / 'csv'
+BIN_NAME = os.environ.get('BIN_NAME', '_BIN')          # folder inside the library for removed files
+SITE_TITLE = os.environ.get('SITE_TITLE', 'LIBCAT')
+COOKIE_SECURE = os.environ.get('COOKIE_SECURE', '1') != '0'   # set 0 only for plain-http local testing
+SESSION_DAYS = int(os.environ.get('SESSION_DAYS', '30'))
+LOGIN_MAX_FAILS = int(os.environ.get('LOGIN_MAX_FAILS', '5'))      # per username+IP in the window
+LOGIN_WINDOW_MIN = int(os.environ.get('LOGIN_WINDOW_MIN', '15'))
+PAGE_SIZE = int(os.environ.get('PAGE_SIZE', '48'))
+
+AREAS = {
+    '01': 'Theory & Criticism', '02': 'Art', '03': 'Design & HCI', '04': 'Games & Virtual Worlds',
+    '05': 'Sound & Music', '06': 'Research Methods', '07': 'Technology', '08': 'Proceedings & Journals',
+    '09': 'Theses', '10': 'Literature', '11': 'Comics', '12': 'Psychology & Cognition',
+    '20': 'Audiobooks', '90': 'Personal',
+}
+TYPES = ['book', 'book-edited', 'chapter', 'article-journal', 'paper-conference', 'proceedings', 'thesis',
+         'report', 'manual', 'standard', 'webpage', 'slides', 'fiction', 'comic', 'audiobook', 'image-set',
+         'personal', 'other']
+FORMS = ['non-fiction', 'fiction']
+VIEWABLE = {'pdf': 'pdf', 'epub': 'book', 'mobi': 'book', 'azw3': 'book', 'azw': 'book', 'fb2': 'book',
+            'cbz': 'comic', 'cbr': 'comic', 'jpg': 'image', 'png': 'image', 'gif': 'image', 'webp': 'image',
+            'txt': 'text', 'html': 'text', 'htm': 'text', 'mp3': 'audio', 'm4a': 'audio', 'm4b': 'audio'}

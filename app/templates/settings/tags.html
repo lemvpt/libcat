@@ -1,0 +1,36 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Tags{% endblock %}
+{% block body %}
+<section class="sec" id="tags">
+  <p>Tags are free labels, added in a record's edit view or here. Renaming a tag to an existing name merges the two.</p>
+
+  <details class="new-d" {% if request.query_params.get('new') %}open{% endif %}>
+    <summary>+ New tag</summary>
+    <form class="inline" method="post" action="/settings/tags">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add">
+      <label class="sr-only" for="tn">New tag</label><input id="tn" name="name" type="text" placeholder="Tag name" required>
+      <button class="btn small" type="submit">Add tag</button>
+    </form>
+  </details>
+
+  <div class="inline" style="justify-content:space-between;gap:var(--s2)">
+    <input class="nav-filter" type="search" placeholder="Filter {{ tags|length }} tags" data-filter="#tagtable" aria-label="Filter tags" style="max-width:320px;margin:0">
+    <form class="inline" method="post" action="/settings/tags" data-confirm="Delete all tags that no record uses?">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="action" value="delete_unused">Delete unused tags</button>
+    </form>
+  </div>
+  <div id="tagtable" class="taglines">
+    {% for t in tags %}
+    <div data-item class="tagline">
+      <form class="inline" method="post" action="/settings/tags">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ t.id }}">
+        <input name="name" type="text" value="{{ t.name }}" aria-label="Tag name">
+        <a class="faint" href="/?tag={{ t.id }}">{{ t.n }} {{ 'record' if t.n == 1 else 'records' }}</a>
+        <span class="acts"><button class="btn small ghost" name="action" value="rename">Rename</button>
+        <button class="btn small danger" name="action" value="delete">Delete</button></span>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

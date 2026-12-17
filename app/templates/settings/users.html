@@ -1,0 +1,47 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Users{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>Readers can browse, search, read and download public records. Administrators also see hidden records and can edit, delete and manage the library. There is no self sign-up.</p>
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th class="num">Sessions</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr>
+      <td><b>{{ u.username }}</b>{% if u.id == user.id %} <span class="faint">(you)</span>{% endif %}</td>
+      <td><form class="inline" method="post" action="/settings/users"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><input type="hidden" name="action" value="role">
+        <select name="role" aria-label="Role"><option value="reader" {% if u.role == 'reader' %}selected{% endif %}>reader</option><option value="admin" {% if u.role == 'admin' %}selected{% endif %}>admin</option></select><button class="btn small ghost">Set</button></form></td>
+      <td>{% if u.disabled %}<span class="bad">disabled</span>{% else %}<span class="ok">active</span>{% endif %}</td>
+      <td class="faint">{{ (u.last_login or '—')[:16]|replace('T', ' ') }}</td>
+      <td class="num">{{ u.sessions }}</td>
+      <td><span class="inline">
+        <form class="inline" method="post" action="/settings/users"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><input type="hidden" name="action" value="password">
+          <input name="password" type="password" placeholder="New password" autocomplete="new-password" minlength="10" style="width:150px;padding:4px 8px" aria-label="New password for {{ u.username }}"><button class="btn small ghost">Set password</button></form>
+        <form method="post" action="/settings/users"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><button class="btn small ghost" name="action" value="signout">Sign out</button></form>
+        {% if u.id != user.id %}
+        <form method="post" action="/settings/users"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><button class="btn small ghost" name="action" value="{{ 'enable' if u.disabled else 'disable' }}">{{ 'Enable' if u.disabled else 'Disable' }}</button></form>
+        <form method="post" action="/settings/users" data-confirm="Delete user {{ u.username }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><button class="btn small danger" name="action" value="delete">Delete</button></form>
+        {% endif %}
+      </span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+<section class="sec">
+  <h2>Add user</h2>
+  <form class="form" method="post" action="/settings/users" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add">
+    <div class="field w2"><label for="un">Username</label><input id="un" name="username" type="text" required autocomplete="off"></div>
+    <div class="field w2"><label for="pw">Password <small>10+ characters</small></label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password"></div>
+    <div class="field w1"><label for="ro">Role</label><select id="ro" name="role"><option>reader</option><option>admin</option></select></div>
+    <div class="form-actions"><button class="btn small" type="submit">Create user</button></div>
+  </form>
+</section>
+<section class="sec">
+  <h2>Recent failed sign-ins</h2>
+  {% if fails %}<div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Username tried</th><th>IP</th></tr></thead>
+    <tbody>{% for f in fails %}<tr><td class="faint">{{ f.at[:16]|replace('T', ' ') }}</td><td>{{ f.username }}</td><td class="faint">{{ f.ip }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="faint">None.</p>{% endif %}
+</section>
+{% endblock %}

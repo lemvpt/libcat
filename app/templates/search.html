@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block title %}Advanced search · {{ site }}{% endblock %}
+{% block content %}
+<header class="head"><h1>Advanced search</h1>
+  <p>All fields are optional and combine with AND. Accents are ignored; use “quotes” for a phrase and -word to exclude.</p></header>
+<form class="form adv" method="get" action="/">
+  <div class="field w6"><label for="q">Search</label><input id="q" name="q" type="search" placeholder="Words in the title, authors, keywords, notes or the text of the first pages" autofocus>
+    <span class="inline"><label class="check"><input type="radio" name="in" value="" checked> Everything, including document text</label>
+    <label class="check"><input type="radio" name="in" value="meta"> Catalog data only</label></span></div>
+
+  <div class="field"><label for="title">Title</label><input id="title" name="title" type="text"></div>
+  <div class="field"><label for="author">Author or editor</label><input id="author" name="author" type="text"></div>
+  <div class="field"><label for="publisher">Publisher</label><input id="publisher" name="publisher" type="text"></div>
+  <div class="field"><label for="container">Journal, book or proceedings</label><input id="container" name="container" type="text"></div>
+  <div class="field"><label for="kw">Keyword</label><input id="kw" name="kw" type="text"></div>
+  <div class="field"><label for="ident">DOI, ISBN or cite key</label><input id="ident" name="ident" type="text"></div>
+
+  <div class="field"><span class="lab">Published (year)</span>
+    <span class="range"><input name="year_from" type="number" min="0" max="2100" placeholder="{{ years[0] or 'from' }}" aria-label="Published from year"><span>to</span><input name="year_to" type="number" min="0" max="2100" placeholder="{{ years[1] or 'to' }}" aria-label="Published to year"></span>
+    <label class="check"><input type="checkbox" name="noyear" value="1"> Only records without a year</label></div>
+  <div class="field"><span class="lab">Added to the library</span>
+    <span class="range"><input name="added_from" type="date" aria-label="Added from"><span>to</span><input name="added_to" type="date" aria-label="Added to"></span></div>
+
+  <div class="field"><label for="form">Fiction / non-fiction</label><select id="form" name="form"><option value="">Both</option><option value="non-fiction">Non-fiction</option><option value="fiction">Fiction</option></select></div>
+  <div class="field"><label for="sort">Sort by</label><select id="sort" name="sort"><option value="">Relevance / title</option><option value="author">Author</option><option value="year">Year published</option><option value="added">Date added</option></select></div>
+
+  <div class="field w6 adv-lists">
+    <details class="adv-d">
+      <summary><span>Type</span><span class="sel" data-count></span></summary>
+      <div class="checkgrid">{% for t in types %}<label><input type="checkbox" name="type" value="{{ t }}"> {{ t }}</label>{% endfor %}</div>
+    </details>
+    <details class="adv-d">
+      <summary><span>Themes</span><span class="sel" data-count></span></summary>
+      <div class="checkgrid">{% for t in nav.themes if t.form == 'non-fiction' %}<label><input type="checkbox" name="theme" value="{{ t.id }}"> {{ t.label }}</label>{% endfor %}</div>
+      <label class="check adv-note"><input type="checkbox" name="notheme" value="1"> Only records without a theme</label>
+    </details>
+    <details class="adv-d">
+      <summary><span>Genres</span><span class="sel" data-count></span></summary>
+      <div class="checkgrid">{% for t in nav.themes if t.form == 'fiction' %}<label><input type="checkbox" name="theme" value="{{ t.id }}"> {{ t.label }}</label>{% endfor %}</div>
+    </details>
+    <details class="adv-d">
+      <summary><span>File type</span><span class="sel" data-count></span></summary>
+      <div class="checkgrid">{% for ft in filetypes %}<label><input type="checkbox" name="ft" value="{{ ft }}"> {{ ft }}</label>{% endfor %}</div>
+      <span class="inline adv-note"><label class="check"><input type="radio" name="ftmode" value="any" checked> Any file of the record</label><label class="check"><input type="radio" name="ftmode" value="primary"> Main file only</label></span>
+    </details>
+    <details class="adv-d">
+      <summary><span>Language</span><span class="sel" data-count></span></summary>
+      <div class="checkgrid">{% for l in langs %}<label><input type="checkbox" name="lang" value="{{ l }}"> {{ l }}</label>{% endfor %}</div>
+    </details>
+    {% if admin %}
+    <details class="adv-d">
+      <summary><span>Catalog status</span><span class="sel" data-count></span></summary>
+      <div class="checkgrid">
+        <label><input type="checkbox" name="review" value="1"> Needs review</label>
+        <label><input type="checkbox" name="nofile" value="1"> Without main file</label>
+        <label><input type="checkbox" name="missing" value="1"> File missing on disk</label>
+      </div>
+      <span class="inline adv-note"><label for="vis" class="faint">Visibility</label><select id="vis" name="vis"><option value="">Public and hidden</option><option value="public">Public only</option><option value="hidden">Hidden only</option></select></span>
+    </details>
+    {% endif %}
+  </div>
+
+  <div class="form-actions"><button class="btn" type="submit">Search</button><button class="btn ghost" type="reset">Clear</button></div>
+</form>
+{% endblock %}

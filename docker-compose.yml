@@ -1,0 +1,24 @@
+services:
+  ler:
+    build: .
+    image: ler-biblioteca:latest
+    container_name: ler
+    restart: unless-stopped
+    # Same owner as the library files (see README › File permissions). `id -u` / `id -g` on the host.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    # Only reachable from this machine; a Cloudflare tunnel publishes it under your own hostname.
+    ports:
+      - "127.0.0.1:${PORT:-8181}:8000"
+    environment:
+      SITE_TITLE: ${SITE_TITLE:-LIBCAT}
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      SESSION_DAYS: ${SESSION_DAYS:-30}
+      BIN_NAME: ${BIN_NAME:-_BIN}
+    volumes:
+      - "${LIBRARY_PATH:?set LIBRARY_PATH in .env}:/library"   # the library, read/write
+      - ./data:/data                                             # database, covers cache, CSV snapshot
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp

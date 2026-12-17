@@ -1,0 +1,112 @@
+{% extends 'base.html' %}
+{% set p = params %}
+{% block title %}{% if p.q %}{{ p.q }} · {% endif %}{{ site }}{% endblock %}
+{% block content %}
+{% set heading = series.name if series else ('Search results' if p.q or p.title or p.author else ('Fiction' if p.form == 'fiction' else 'Non-fiction' if p.form == 'non-fiction' else 'Recently added' if p.sort == 'added' and request.url.query == 'sort=added' else 'Everything')) %}
+<header class="head">
+  <h1>{{ p.folder if p.folder and not series else heading }}</h1>
+  {% set chips = [] %}
+  {% if p.q %}{% set _ = chips.append(('“' ~ p.q ~ '”', qs(p, q=None))) %}{% endif %}
+  {% for k, lab in (('title','Title'),('author','Author'),('publisher','Publisher'),('container','In'),('kw','Keyword'),('ident','ID'),('notes','Notes')) %}{% if p[k] %}{% set _ = chips.append((lab ~ ': ' ~ p[k], qs(p, **{k: None}))) %}{% endif %}{% endfor %}
+  {% if p.form %}{% set _ = chips.append((p.form|capitalize, qs(p, form=None))) %}{% endif %}
+  {% for x in p.ft or [] %}{% set _ = chips.append((x|upper, qs(p, ft=('toggle', x)))) %}{% endfor %}
+  {% for x in p.theme or [] %}{% set _ = chips.append((theme_labels.get(x, x), qs(p, theme=('toggle', x)))) %}{% endfor %}
+  {% for x in p.tag or [] %}{% set _ = chips.append(('#' ~ tag_labels.get(x, x), qs(p, tag=('toggle', x)))) %}{% endfor %}
+  {% for x in p.area or [] %}{% set _ = chips.append((areas.get(x, x), qs(p, area=('toggle', x)))) %}{% endfor %}
+  {% for x in p.type or [] %}{% set _ = chips.append((x, qs(p, type=('toggle', x)))) %}{% endfor %}
+  {% for x in p.lang or [] %}{% set _ = chips.append(('Language: ' ~ x, qs(p, lang=('toggle', x)))) %}{% endfor %}
+  {% if p.year_from or p.year_to %}{% set _ = chips.append(('Published ' ~ (p.year_from or '…') ~ '–' ~ (p.year_to or '…'), qs(p, year_from=None, year_to=None))) %}{% endif %}
+  {% if p.added_from or p.added_to %}{% set _ = chips.append(('Added ' ~ (p.added_from or '…') ~ ' – ' ~ (p.added_to or '…'), qs(p, added_from=None, added_to=None))) %}{% endif %}
+  {% if p.folder %}{% set _ = chips.append(('Folder: ' ~ p.folder, qs(p, folder=None))) %}{% endif %}
+  {% if series %}{% set _ = chips.append(('Series: ' ~ series.name, qs(p, series=None))) %}{% endif %}
+  {% for k, lab in (('review','Needs review'),('notheme','Without theme'),('noyear','Without year'),('nofile','Without file'),('missing','File missing')) %}{% if p[k] %}{% set _ = chips.append((lab, qs(p, **{k: None}))) %}{% endif %}{% endfor %}
+  {% if p.vis %}{% set _ = chips.append((p.vis|capitalize, qs(p, vis=None))) %}{% endif %}
+  {% if chips %}
+  <div class="filters">
+    {% for lab, q in chips %}<a class="chip" href="/?{{ q }}" title="Remove filter">{{ lab }}</a>{% endfor %}
+    {% if chips|length > 1 %}<a class="linkish" href="/" style="font-size:13px;align-self:center">Clear all</a>{% endif %}
+  </div>
+  {% endif %}
+</header>
+
+{% if request.query_params.get('msg') %}<p class="msg" role="status">{{ request.query_params.get('msg') }}</p>{% endif %}
+{% if err %}<p class="msg err">The search could not be read. Try fewer special characters.</p>{% endif %}
+
+<div class="toolbar">
+  <form method="get" action="/" class="inline">
+    {% for k, v in p.items() %}{% if k not in ('sort', 'dir', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}
+    <label for="sort" class="faint">Sort</label>
+    {% set cur = p.sort or ('relevance' if p.q or p.title or p.author else 'title') %}
+    <select id="sort" name="sort">
+      {% if p.q or p.title or p.author %}<option value="relevance" {% if cur == 'relevance' %}selected{% endif %}>Relevance</option>{% endif %}
+      <option value="title" {% if cur == 'title' %}selected{% endif %}>Title</option>
+      <option value="author" {% if cur == 'author' %}selected{% endif %}>Author</option>
+      <option value="year" {% if cur == 'year' %}selected{% endif %}>Year published</option>
+      <option value="added" {% if cur == 'added' %}selected{% endif %}>Date added</option>
+    </select>
+    <select name="dir" aria-label="Order">
+      <option value="asc" {% if p.dir == 'asc' %}selected{% endif %}>Ascending</option>
+      <option value="desc" {% if p.dir == 'desc' or (cur == 'added' and p.dir != 'asc') %}selected{% endif %}>Descending</option>
+    </select>
+    <button class="btn small ghost" type="submit">Sort</button>
+  </form>
+  <span class="sp"></span>
+  {% if admin and chips %}<a class="linkish" href="/settings/catalog/bulk?{{ qs(p) }}">Export or delete…</a>{% endif %}
+  <span class="count num">{{ '{:,}'.format(total) }} {{ 'record' if total == 1 else 'records' }}</span>
+  {% if view == 'gallery' %}
+  <a class="icon-btn view-btn" href="/?{{ qs(p, view='list', page=p.page) }}" aria-label="Show as list" title="Show as list"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></a>
+  {% else %}
+  <a class="icon-btn view-btn" href="/?{{ qs(p, view='gallery', page=p.page) }}" aria-label="Show as gallery" title="Show as gallery"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/></svg></a>
+  {% endif %}
+</div>
+
+{% if not rows %}
+  <p class="muted">Nothing found. {% if chips %}<a href="/">Clear the filters</a> or try the <a href="/search">advanced search</a>.{% endif %}</p>
+{% elif view == 'gallery' %}
+  <ol class="grid">
+    {% for w in rows %}
+    <li><a class="card" href="/w/{{ w.id }}">
+      {% with cls='' %}{% include '_cover.html' %}{% endwith %}
+      <b>{{ w.title }}</b>
+      <span class="meta">
+        <span>{{ authors_short(w) or '—' }}</span>
+        <span>{{ w.year or 'n.d.' }}{% if w.series_name %} · {{ w.series_name }}{% if w.series_index %} #{{ w.series_index }}{% endif %}{% endif %}</span>
+        <span class="pill">{{ w.primary_filetype or 'no file' }}{% if w.visibility == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</span>
+      </span>
+    </a></li>
+    {% endfor %}
+  </ol>
+{% else %}
+  <ol class="rows">
+    {% for w in rows %}
+    <li><a class="row" href="/w/{{ w.id }}">
+      {% with cls='thumb' %}{% include '_cover.html' %}{% endwith %}
+      <span>
+        <b>{{ w.title }}{% if w.subtitle %}<span class="sub">: {{ w.subtitle }}</span>{% endif %}</b>
+        <span class="meta">{{ authors_short(w) or 'No author' }}<span class="sep">·</span>{{ w.year or 'n.d.' }}{% if w.publisher %}<span class="sep">·</span>{{ w.publisher }}{% elif w.container %}<span class="sep">·</span>{{ w.container }}{% endif %}{% if w.series_name %}<span class="sep">·</span>{{ w.series_name }}{% if w.series_index %} #{{ w.series_index }}{% endif %}{% endif %}</span>
+        {% set th = jl(w.themes) %}{% if th %}<span class="tags">{% for t in th %}<span>{{ theme_labels.get(t, t) }}</span>{% endfor %}</span>{% endif %}
+      </span>
+      <span class="right">
+        <span class="pill">{{ jl(w.filetypes)|join(' · ') or 'no file' }}</span>
+        <span>{{ w.type or '' }}</span>
+        {% if w.visibility == 'hidden' %}<span class="pill hid">hidden</span>{% endif %}
+        {% if admin and w.needs_review %}<span class="pill rev">review</span>{% endif %}
+      </span>
+    </a></li>
+    {% endfor %}
+  </ol>
+{% endif %}
+
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a class="step" href="/?{{ qs(p, page=page - 1) }}">← Previous</a>{% else %}<span></span>{% endif %}
+  <span class="nums">
+    {% set lo = [1, page - 3]|max %}{% set hi = [pages, page + 3]|min %}
+    {% if lo > 1 %}<a href="/?{{ qs(p, page=1) }}">1</a>{% if lo > 2 %}<span class="gap">…</span>{% endif %}{% endif %}
+    {% for n in range(lo, hi + 1) %}<a href="/?{{ qs(p, page=n) }}" {% if n == page %}aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}
+    {% if hi < pages %}{% if hi < pages - 1 %}<span class="gap">…</span>{% endif %}<a href="/?{{ qs(p, page=pages) }}">{{ pages }}</a>{% endif %}
+  </span>
+  {% if page < pages %}<a class="step next" href="/?{{ qs(p, page=page + 1) }}">Next →</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

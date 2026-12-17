@@ -1,0 +1,5 @@
+{# usage: include with w (row with cover_file) and cls #}
+<span class="cover {{ cls }}{% if not w.cover_file %} none{% endif %}" aria-hidden="true">
+  {% if w.cover_file %}<img src="/cover/{{ w.cover_file }}" alt="" loading="lazy" decoding="async">{% endif %}
+  <span class="ph"><i>{{ (w.primary_filetype or '·')|upper }}</i><b>{{ w.title }}</b><span>{{ authors_short(w) }}</span></span>
+</span>

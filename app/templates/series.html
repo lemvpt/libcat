@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Series · {{ site }}{% endblock %}
+{% block content %}
+<header class="head"><h1>Series &amp; collections</h1><p>{{ series|length }} series and collections</p>
+  <p>Comic runs, novel cycles, multi-volume sets and proceedings. Each series counts as one title in theme counts.</p></header>
+<div class="tbl-wrap"><table class="tbl">
+  <thead><tr><th>Series</th><th>Kind</th><th class="num">Records</th><th>Years</th></tr></thead>
+  <tbody>{% for s in series %}<tr><td><a href="/?series={{ s.id }}">{{ s.name }}</a></td><td class="faint">{{ s.kind }}</td><td class="num">{{ s.n }}</td><td class="faint">{{ s.y1 or '' }}{% if s.y2 and s.y2 != s.y1 %}–{{ s.y2 }}{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

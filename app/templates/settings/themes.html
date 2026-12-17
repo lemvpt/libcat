@@ -1,0 +1,45 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Themes{% endblock %}
+{% block body %}
+{% set pencil %}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z"/><path d="M11.5 5.5l3 3"/></svg>{% endset %}
+<section class="sec" id="themes">
+  <p>Themes are the subject categories in the navigation; fiction themes are shown as genres. Each theme has keywords that “Assign themes” (Catalog › Maintenance) uses to suggest themes for new records. A keyword starting with <code>=</code> only matches exactly. {{ unthemed }} public records have no theme: <a href="/?notheme=1">see them</a>.</p>
+
+  <details class="new-d" {% if request.query_params.get('new') %}open{% endif %}>
+    <summary>+ New theme</summary>
+    <form class="form box" method="post" action="/settings/themes">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
+      <div class="field w4"><label for="nl">Name</label><input id="nl" name="label" type="text" required></div>
+      <div class="field w2"><label for="nf">Applies to</label><select id="nf" name="form"><option value="non-fiction">Non-fiction</option><option value="fiction">Fiction (genre)</option></select></div>
+      <div class="field w6"><label for="nk">Keywords</label><input id="nk" name="keywords" type="text" placeholder="e.g. typography, type design, =fonts"></div>
+      <div class="form-actions"><button class="btn small" type="submit">Add theme</button></div>
+    </form>
+  </details>
+
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Theme · {{ themes|length }}</th><th>Applies to</th><th class="num">Records</th><th>Keywords</th><th><span class="sr-only">Edit</span></th></tr></thead>
+    <tbody>
+    {% for t in themes %}
+      {% if edit == t.id %}
+      <tr id="t-{{ t.id }}"><td colspan="5">
+        <form class="form" method="post" action="/settings/themes" style="padding:var(--s2) 0">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ t.id }}">
+          <div class="field w4"><label for="l-{{ t.id }}">Name</label><input id="l-{{ t.id }}" name="label" type="text" value="{{ t.label }}"></div>
+          <div class="field w2"><label for="f-{{ t.id }}">Applies to</label><select id="f-{{ t.id }}" name="form"><option value="non-fiction" {% if t.form != 'fiction' %}selected{% endif %}>Non-fiction</option><option value="fiction" {% if t.form == 'fiction' %}selected{% endif %}>Fiction (genre)</option></select></div>
+          <div class="field w6"><label for="k-{{ t.id }}">Keywords <small>comma separated</small></label><textarea id="k-{{ t.id }}" name="keywords" rows="3">{{ jl(t.keywords)|join(', ') }}</textarea></div>
+          <div class="form-actions"><button class="btn small" name="action" value="save">Save</button><a class="btn small ghost" href="/settings/themes#t-{{ t.id }}">Cancel</a>
+            <span style="flex:1"></span>
+            <span class="inline"><select name="into" aria-label="Merge into"><option value="">Merge into…</option>{% for o in themes if o.id != t.id %}<option value="{{ o.id }}">{{ o.label }}</option>{% endfor %}</select><button class="btn small ghost" name="action" value="merge">Merge</button></span>
+            <button class="btn small danger" name="action" value="delete">Delete theme</button></div>
+        </form>
+      </td></tr>
+      {% else %}
+      <tr id="t-{{ t.id }}"><td><a href="/?theme={{ t.id }}">{{ t.label }}</a></td><td class="faint" style="white-space:nowrap">{{ 'genre' if t.form == 'fiction' else t.form }}</td><td class="num">{{ t.n }}</td>
+        <td class="faint" style="font-size:13px">{{ jl(t.keywords)[:8]|join(', ') }}{% if jl(t.keywords)|length > 8 %} … +{{ jl(t.keywords)|length - 8 }}{% endif %}</td>
+        <td class="act"><a class="icon-btn edit-ico" href="/settings/themes?edit={{ t.id }}#t-{{ t.id }}" aria-label="Edit {{ t.label }}" title="Edit">{{ pencil }}</a></td></tr>
+      {% endif %}
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

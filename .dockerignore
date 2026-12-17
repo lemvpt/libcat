@@ -1,0 +1,10 @@
+.venv
+data
+data-dev
+.git
+.claude
+tests
+*.md
+.env
+.dev-credentials
+__pycache__

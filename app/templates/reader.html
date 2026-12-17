@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ w.title if w else f.name }} · {{ site }}</title>
+<script src="/static/theme.js"></script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+</head>
+<body class="reader-page">
+<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ f.name }}">
+  <div class="reader-bar">
+    <a href="{{ '/w/' ~ w.id if w else '/' }}" aria-label="Back to the record">←</a>
+    <span class="t">{{ w.title if w else f.name }}</span>
+    <span class="reader-nav" id="rnav" hidden>
+      <button class="btn small ghost" type="button" id="prev" aria-label="Previous page">‹</button>
+      <input type="range" id="slider" min="0" max="1000" value="0" aria-label="Position">
+      <span id="loc" class="faint num"></span>
+      <button class="btn small ghost" type="button" id="next" aria-label="Next page">›</button>
+      {% if kind == 'comic' %}<button class="btn small ghost" type="button" id="mode" aria-pressed="false">Scroll</button>{% endif %}
+    </span>
+    <a class="btn small ghost" href="/f/{{ f.id }}?dl=1">Download</a>
+  </div>
+  <div class="reader-stage" id="stage">
+    {% if kind == 'pdf' %}<iframe src="/f/{{ f.id }}" title="{{ f.name }}"></iframe>
+    {% elif kind == 'text' %}<iframe src="/f/{{ f.id }}" title="{{ f.name }}" sandbox></iframe>
+    {% elif kind == 'image' %}<img class="page" src="/f/{{ f.id }}" alt="{{ f.name }}">
+    {% elif kind == 'audio' %}<audio controls preload="metadata" src="/f/{{ f.id }}"></audio>
+    {% endif %}
+  </div>
+</div>
+{% if kind == 'book' %}<script type="module" src="/static/reader-book.js?v={{ version }}"></script>{% endif %}
+{% if kind == 'comic' %}<script src="/static/reader-comic.js?v={{ version }}"></script>{% endif %}
+</body>
+</html>

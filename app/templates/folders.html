@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}{{ fpath or 'Folders' }} · {{ site }}{% endblock %}
+{% block content %}
+<header class="head">
+  <nav class="crumbs" aria-label="Folder path"><a href="/folders">Library</a>{% for name, full in crumbs %}<span>/</span><a href="/folders?path={{ full|urlencode }}">{{ name }}</a>{% endfor %}</nav>
+  <div class="head-row"><h1>{{ crumbs[-1][0] if crumbs else 'Folders' }}</h1>
+    {% if fpath %}<a class="linkish" href="/?folder={{ fpath|urlencode }}">Show records in this folder</a>{% endif %}</div>
+</header>
+{% if subs %}
+<ul class="dirs">
+  {% for name, d in subs %}<li><a href="/folders?path={{ ((fpath ~ "/") if fpath else "")|urlencode }}{{ name|urlencode }}"><span>{{ name }}</span><span class="n">{{ d.n }} · {{ human_size(d.size) }}</span></a></li>{% endfor %}
+</ul>
+{% endif %}
+{% if here %}
+<div class="tbl-wrap"><table class="tbl">
+  <thead><tr><th>File</th><th>Type</th><th class="num">Size</th><th>Record</th></tr></thead>
+  <tbody>
+  {% for f in here %}
+  <tr>
+    <td>{% if viewable.get(f.filetype) and f.wid %}<a href="/read/{{ f.id }}">{{ f.path.split('/')[-1] }}</a>{% else %}{{ f.path.split('/')[-1] }}{% endif %}{% if f.missing %} <span class="bad">missing</span>{% endif %}</td>
+    <td class="faint">{{ f.filetype }}{% if f.role and f.role != 'primary' %} · {{ f.role }}{% endif %}</td>
+    <td class="num faint">{{ human_size(f.size) }}</td>
+    <td>{% if f.wid %}<a href="/w/{{ f.wid }}">{{ f.title }}</a>{% if f.visibility == 'hidden' %} <span class="pill hid">hidden</span>{% endif %}{% else %}<span class="faint">unlinked</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% elif not subs %}
+<p class="muted">This folder is empty.</p>
+{% endif %}
+{% endblock %}

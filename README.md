@@ -1,0 +1,188 @@
+# LIBCAT — private library web catalogue
+
+A private website for the library. It lets you browse, search, read and edit the catalogue, and it runs as a single Docker container. It needs no web server in front: a Cloudflare tunnel route such as `libcat.example.com` → `http://localhost:8181` points straight at it.
+
+- **Stack:** Python 3.12, FastAPI, SQLite with FTS5 full-text search, server-rendered pages.
+- **Readers:** PDFs open in the browser's own viewer. EPUB, MOBI and AZW3 open in foliate-js. CBZ and CBR comics have their own page reader. Images, audio and text open directly.
+- **Data:** everything the app keeps lives in `./data`:
+  - `library.sqlite` is the database;
+  - `covers/` holds cached thumbnails;
+  - `csv/` holds a CSV copy of the catalogue, rewritten a few seconds after every change.
+- **Accounts:** local accounts with argon2 password hashes. There is no self sign-up. Every page and file request is checked against the session.
+
+---
+
+## 1. Deploy
+
+You need Docker with the compose plugin on the host machine. The library folder (the Resilio Sync share) must be on the same machine.
+
+```bash
+git clone <your-repo-url> /srv/ler
+cd /srv/ler
+cp .env.example .env
+nano .env            # set LIBRARY_PATH, PUID, PGID (see §3)
+mkdir -p data
+sudo chown "$(grep ^PUID .env | cut -d= -f2):$(grep ^PGID .env | cut -d= -f2)" data
+docker compose up -d --build
+```
+
+You can also copy the folder over with `rsync`/`scp` instead of using git. The repository holds no data and no secrets.
+
+### Load the catalogue (first time only)
+
+Copy the catalogue database made by the libcat scripts into `./data`, then import it:
+
+```bash
+cp /path/to/catalog.sqlite data/catalog.sqlite
+docker compose exec ler python -m app.cli import-catalog /data/catalog.sqlite
+```
+
+The import loads works, files, series, themes, alternative copies and the extracted text. It then builds the search index and writes the CSVs. Run it again with `--replace` to start over from a new catalogue; this erases any edits made on the site. After the first import, the website itself is the master copy.
+
+The catalogue's file paths are relative to the library root, so they work unchanged on the new machine.
+
+### Create the first administrator
+
+```bash
+docker compose exec -it ler python -m app.cli create-admin yourname
+```
+
+It asks for the password (at least 10 characters) in the terminal, so the password never appears in a file or in your shell history. Add more people afterwards in **Settings › Users** on the site.
+
+### Cloudflare tunnel
+
+In Zero Trust › Networks › Tunnels › *your tunnel* › Public hostnames, add (with your own subdomain and domain):
+
+| Subdomain | Domain | Service |
+|---|---|---|
+| `libcat` | `example.com` | `HTTP` → `localhost:8181` |
+
+The container is published only on `127.0.0.1:8181`, so other machines on the LAN cannot reach it. The only way in from outside is the tunnel.
+
+- Keep `COOKIE_SECURE=1`. Visitors reach the site over HTTPS at Cloudflare.
+- For a quick test from the host itself over `http://localhost:8181`, set `COOKIE_SECURE=0` temporarily, because browsers won't keep a secure cookie on plain http.
+
+Then open your hostname (e.g. https://libcat.example.com), sign in, and visit **Settings › Diagnostics**. Every line should show ✓.
+
+---
+
+## 2. Update
+
+```bash
+cd /srv/ler
+git pull
+docker compose up -d --build
+```
+
+The database schema migrates itself at start-up. Your data in `./data` is untouched.
+
+---
+
+## 3. File permissions
+
+The app reads, renames and moves files inside the library. Deleted files go to the library's `_BIN` folder; nothing is deleted outright except by **Empty BIN**, which asks you to type a confirmation.
+
+The container runs as `PUID:PGID` from `.env`. Set them to the user that owns the library files, normally the user Resilio Sync runs as:
+
+```bash
+stat -c '%U %u:%g' /srv/Biblioteca     # owner name and uid:gid of the library folder
+id -u rslsync; id -g rslsync           # or ask the Resilio user directly
+```
+
+- That user needs read/write on the library tree and on `./data`.
+- **Settings › Diagnostics** probes each place: it creates, renames, reads and deletes a small hidden file in the library root, an area folder, `_BIN`, `data/`, `covers/` and `csv/`. It also reads a sample of 50 catalogued files.
+- If a probe fails, fix the ownership of that path, or the PUID/PGID, and reload the page.
+
+Renames and moves sync to the other Resilio peers like any other change. Resilio's own `.sync` folder and other dot-files are ignored.
+
+---
+
+## 4. Everyday use
+
+- **Browse and search:**
+  - The side rail has Everything / Non-fiction / Fiction, series, folders, file-type chips, and theme and tag checklists.
+  - The search box at the top does quick full-text search; **Advanced** opens field-by-field search with year and date-added ranges.
+  - Quick search syntax: `"exact phrase"`, `-exclude`; the last word matches as a prefix.
+- **Records:**
+  - Read mode shows an APA 7 citation with a copy button, plus each file's path relative to the library root.
+  - Admins switch to **Edit** to change fields, themes and tags, rename files to the standard name, attach or detach files, send files to the BIN, or delete the record.
+- **Export:** *Export CSV* on any list exports exactly those results. Settings › Catalog offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
+- **Settings:**
+  - **Catalog:** scan the library for new, moved and missing files; turn unlinked files into records; generate covers; re-run theme assignment; rebuild the search index; bulk delete; review and empty the BIN.
+  - **Themes & tags:** create, edit, merge and delete.
+  - **Users:** add people, reset passwords, change roles, disable accounts, sign people out.
+  - **Diagnostics:** permission probes, tools, database integrity, and the error log.
+  - **Activity:** an audit trail of every change.
+
+Readers can browse and read but cannot see hidden (personal) records. Admins can see everything and edit.
+
+New files dropped into the library appear after **Settings › Catalog › Scan library**, listed under *Unlinked files*. From there you can create records for them or attach them to existing records. Files moved outside the site are followed by name and size.
+
+---
+
+## 5. Backups
+
+Everything is in `./data`. A consistent copy while the app is running:
+
+```bash
+docker compose exec ler python -c "import sqlite3; s=sqlite3.connect('/data/library.sqlite'); d=sqlite3.connect('/data/backup.sqlite'); s.backup(d)"
+```
+
+Then copy `data/backup.sqlite` (plus `data/csv/` if you want the CSVs) somewhere safe. The `covers/` folder is a cache and is rebuilt on demand.
+
+---
+
+## 6. Command line
+
+Run these as `docker compose exec ler python -m app.cli <command>`:
+
+| Command | What it does |
+|---|---|
+| `create-admin NAME` | new administrator (asks for the password) |
+| `set-password NAME` | reset a password (also the way back in if you lock yourself out) |
+| `list-users` | accounts, roles, last sign-in |
+| `import-catalog PATH [--replace]` | load a libcat `catalog.sqlite` |
+| `scan` | look for new, moved and missing files |
+| `covers` | generate all missing covers now (otherwise they are made when first shown) |
+| `themes` | re-run keyword theme assignment for works without themes |
+| `reindex` | rebuild the full-text index |
+| `csv` | rewrite `data/csv/*.csv` |
+
+Logs: `docker compose logs -f ler`. Warnings and errors are also shown in Settings › Diagnostics.
+
+---
+
+## 7. Configuration (`.env`)
+
+| Variable | Default | |
+|---|---|---|
+| `LIBRARY_PATH` | — | host path of the library, mounted at `/library` |
+| `PUID` / `PGID` | 1000 | user the container runs as (see §3) |
+| `PORT` | 8181 | host port, bound to 127.0.0.1 only |
+| `SITE_TITLE` | LIBCAT | also editable in Settings › Catalog |
+| `COOKIE_SECURE` | 1 | `0` only for plain-http local testing |
+| `SESSION_DAYS` | 30 | how long a sign-in lasts |
+
+Sign-in is rate-limited:
+- 5 failed attempts per user and address, or 20 per address, within 15 minutes;
+- the visitor's address comes from Cloudflare's `CF-Connecting-IP` header.
+
+---
+
+## 8. Local development (without Docker)
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export DATA_DIR=$PWD/data-dev LIBRARY_ROOT=/path/to/a/COPY/of/the/library COOKIE_SECURE=0
+.venv/bin/python -m app.cli import-catalog ../data/catalog.sqlite
+.venv/bin/python -m app.cli create-admin dev
+.venv/bin/uvicorn app.main:app --port 8181 --reload --reload-dir app
+```
+
+On macOS, an instant copy-on-write clone of the library, safe for testing renames and deletions, takes one command: `cp -Rc ~/Biblioteca /tmp/testlib`.
+
+Two test scripts run against a running dev instance:
+- `tests/smoke.py` requests every page;
+- `tests/write_flow.py` edits, renames, bins, scans and deletes. It refuses to run unless LIBRARY_ROOT looks like a test copy.
+
+Third-party code and fonts: see `VENDOR.md`.

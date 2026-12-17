@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Settings · {{ site }}{% endblock %}
+{% block content %}
+<header class="head"><h1>{% block heading %}{% endblock %}</h1></header>
+<nav class="tabs" aria-label="Settings sections">
+  {% for key, label in (('index', 'Overview'), ('catalog', 'Catalog'), ('themes', 'Themes'), ('tags', 'Tags'), ('users', 'Users'), ('diagnostics', 'Diagnostics'), ('activity', 'Activity')) %}
+  <a href="/settings{{ '' if key == 'index' else '/' ~ key }}" {% if section == key or (section in ('bulk', 'bin') and key == 'catalog') %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if msg %}<p class="msg" role="status">{{ msg }}</p>{% endif %}
+{% block body %}{% endblock %}
+{% endblock %}

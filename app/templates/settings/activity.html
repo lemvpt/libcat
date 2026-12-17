@@ -1,0 +1,10 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Activity{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>Every change made through the website, newest first (last 300).</p>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td class="faint" style="white-space:nowrap">{{ r.at[:16]|replace('T', ' ') }}</td><td>{{ r.user }}</td><td>{{ r.action }}</td>
+      <td>{% if r.target.startswith('work:') %}<a href="/w/{{ r.target[5:] }}">{{ r.target }}</a>{% else %}{{ r.target }}{% endif %}</td><td class="muted" style="font-size:13px">{{ r.detail[:400] }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

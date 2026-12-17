@@ -1,0 +1,19 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Export or delete records{% endblock %}
+{% block body %}
+<section class="sec">
+  <p><b>{{ ids|length }}</b> records match <a href="/?{{ query }}">these filters</a>, with {{ nfiles }} attached files.{% if ids|length > 200 %} The first 200 are listed.{% endif %}</p>
+  {% if ids %}
+  <span class="inline"><a class="btn small ghost" href="/export/results.csv?{{ query }}">Export these {{ ids|length }} records as CSV</a></span>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Title</th><th>Year</th><th>Type</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td><a href="/w/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.year or '' }}</td><td>{{ r.primary_filetype or '' }}</td></tr>{% endfor %}</tbody></table></div>
+  <form class="box danger-zone" method="post" action="/settings/catalog/bulk" style="margin-top:var(--s3);max-width:640px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="ids" value="{{ ids|join(',') }}">
+    <label class="check"><input type="checkbox" name="with_files" checked> Move their files to the BIN (otherwise files stay and become unlinked)</label>
+    <div class="inline"><label for="c" class="faint">Type DELETE to confirm</label><input id="c" name="confirm" type="text" autocomplete="off" style="width:120px">
+      <button class="btn danger" type="submit">Delete {{ ids|length }} records</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Diagnostics{% endblock %}
+{% block body %}
+<section class="sec">
+  <h2>Checks</h2>
+  <p>The permission checks write, rename and delete a small hidden probe file in each folder. If a check fails, see “File permissions” in the README: the container user (uid {{ info.uid }}, gid {{ info.gid }}) needs write access to the library.</p>
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th></th><th>Check</th><th>Detail</th></tr></thead>
+    <tbody>{% for c in checks %}<tr><td>{% if c.ok %}<span class="ok" aria-label="OK">✓</span>{% else %}<span class="bad" aria-label="Failed">✕</span>{% endif %}</td><td>{{ c.name }}</td><td class="muted">{{ c.detail }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="sec">
+  <h2>System</h2>
+  <dl class="meta">
+    <dt>App</dt><dd>{{ info.version }}</dd>
+    <dt>Python · SQLite</dt><dd>{{ info.python }} · {{ info.sqlite }}</dd>
+    <dt>Platform</dt><dd>{{ info.platform }}</dd>
+    <dt>Database</dt><dd>{{ human_size(info.db_size) }}</dd>
+    <dt>Covers cached</dt><dd>{{ info.covers }}</dd>
+    <dt>Disk</dt><dd>{{ human_size(info.disk_free) }} free of {{ human_size(info.disk_total) }}</dd>
+  </dl>
+</section>
+<section class="sec">
+  <div class="head-row"><h2>Errors and messages</h2>
+    <span class="inline"><span class="seg">{% for l in ('ERROR', 'WARNING', 'ALL') %}<a href="?level={{ l }}" {% if level == l %}aria-current="true"{% endif %}>{{ l|capitalize }}</a>{% endfor %}</span>
+      <form method="post" action="/settings/diagnostics/clear" data-confirm="Clear the log?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Clear</button></form></span></div>
+  {% if logs %}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Level</th><th>Message</th></tr></thead>
+    <tbody>{% for l in logs %}<tr><td class="faint" style="white-space:nowrap">{{ l.at[:19]|replace('T', ' ') }}</td><td class="{{ 'bad' if l.level in ('ERROR', 'CRITICAL') else 'faint' }}">{{ l.level }}</td><td><pre class="logline">{{ l.message }}</pre></td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="faint">Nothing logged.</p>{% endif %}
+</section>
+{% endblock %}

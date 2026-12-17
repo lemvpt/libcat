@@ -1,0 +1,8 @@
+{% extends 'base.html' if user else 'error_solo.html' %}
+{% block title %}{{ code }} · {{ site }}{% endblock %}
+{% block content %}
+<p class="err-code num">{{ code }}</p>
+<h1 style="font-size:28px;font-weight:600">{{ {404: 'Not found', 403: 'Not allowed', 500: 'Error'}.get(code, 'Error') }}</h1>
+<p class="muted" style="margin-top:var(--s1);max-width:52ch">{{ message }}</p>
+<p style="margin-top:var(--s4)"><a href="/">Back to the library</a></p>
+{% endblock %}

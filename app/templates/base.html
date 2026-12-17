@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{{ site }}{% endblock %}</title>
+<script src="/static/theme.js"></script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+{% block head %}{% endblock %}
+</head>
+<body class="{% block bodyclass %}{% endblock %}">
+<a class="skip" href="#view">Skip to content</a>
+{% set p = params %}
+<header class="topbar">
+  <a class="brand" href="/"><b>{{ site }}</b></a>
+  <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="side">Menu <i aria-hidden="true"></i></button>
+</header>
+<div class="app">
+  <aside class="side" id="side" aria-label="Navigation">
+    <a class="brand" href="/"><b>{{ site }}</b><span>{{ '{:,}'.format(nav.titles) }} titles · {{ '{:,}'.format(nav.total) }} records</span></a>
+
+    <div>
+      <form class="nav-search" role="search" action="/" method="get">
+        <label class="sr-only" for="nav-q">Search the library</label>
+        <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" value="{{ p.q or '' }}">
+        <button class="icon-btn" type="submit" aria-label="Search" title="Search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></button>
+      </form>
+      <a class="adv-link" href="/search">Advanced search</a>
+    </div>
+
+    {% set path = request.url.path %}
+    <nav aria-label="Browse">
+      <h2 class="nav-g">Browse</h2>
+      <ul class="nav-list">
+        <li><a href="/" {% if path == '/' and not request.url.query %}aria-current="page"{% endif %}><span>Everything</span><span class="n">{{ '{:,}'.format(nav.total) }}</span></a></li>
+        <li><a href="/?form=non-fiction" {% if p.form == 'non-fiction' %}aria-current="page"{% endif %}><span>Non-fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('non-fiction', 0)) }}</span></a></li>
+        <li><a href="/?form=fiction" {% if p.form == 'fiction' %}aria-current="page"{% endif %}><span>Fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('fiction', 0)) }}</span></a></li>
+        <li><a href="/series" {% if path == '/series' %}aria-current="page"{% endif %}><span>Series &amp; collections</span></a></li>
+        <li><a href="/folders" {% if path == '/folders' %}aria-current="page"{% endif %}><span>Folders</span></a></li>
+        <li><a href="/?sort=added" {% if p.sort == 'added' and path == '/' %}aria-current="page"{% endif %}><span>Recently added</span></a></li>
+      </ul>
+    </nav>
+
+    <nav aria-label="File types">
+      <h2 class="nav-g">File type</h2>
+      <div class="ft-list">
+        {% for ft, n in nav.fts %}
+        <a class="chip{% if ft in (p.ft or []) %} on{% endif %}" href="/?{{ qs(p, ft=('toggle', ft)) if path == '/' else 'ft=' ~ ft }}" {% if ft in (p.ft or []) %}aria-current="page"{% endif %}>{{ ft }} <span class="n">{{ n }}</span></a>
+        {% endfor %}
+      </div>
+    </nav>
+
+    <form class="auto" action="/" method="get">
+      {% if path == '/' %}{% for k, v in p.items() %}{% if k not in ('theme', 'tag', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}{% endif %}
+      <details class="nav-d" id="d-themes" {% if p.theme %}open{% endif %}>
+        <summary>Themes{% if p.theme %} · {{ p.theme|length }}{% endif %}</summary>
+        {% for group, label in (('non-fiction', 'Non-fiction'), ('fiction', 'Fiction genres')) %}
+        <p class="nav-sub">{{ label }}</p>
+        <div class="nav-list">
+          {% for t in nav.themes if t.form == group %}
+          <label><input type="checkbox" name="theme" value="{{ t.id }}" {% if t.id in (p.theme or []) %}checked{% endif %}><span>{{ t.label }}</span><span class="n">{{ t.n }}</span></label>
+          {% endfor %}
+        </div>
+        {% endfor %}
+        <button class="btn small ghost nav-apply" type="submit">Apply</button>
+      </details>
+      <details class="nav-d" id="d-tags" {% if p.tag %}open{% endif %} style="margin-top:var(--s3)">
+        <summary>Tags{% if p.tag %} · {{ p.tag|length }}{% endif %}</summary>
+        <label class="sr-only" for="tagfilter">Filter tags</label>
+        <input class="nav-filter" id="tagfilter" type="search" placeholder="Filter tags" data-filter="#taglist" autocomplete="off">
+        <div class="nav-list nav-scroll" id="taglist">
+          {% for t in nav.tags %}
+          <label><input type="checkbox" name="tag" value="{{ t.id }}" {% if t.id|string in (p.tag or []) %}checked{% endif %}><span>{{ t.name }}</span><span class="n">{{ t.n }}</span></label>
+          {% endfor %}
+        </div>
+        <button class="btn small ghost nav-apply" type="submit">Apply</button>
+      </details>
+    </form>
+
+    <div class="side-foot">
+      {% if admin %}<a href="/settings" {% if path.startswith('/settings') %}aria-current="page"{% endif %}>Settings</a>{% endif %}
+      <a href="/account">Account</a>
+      <button class="theme-toggle" type="button"><span class="theme-label">Dark mode</span></button>
+      <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Sign out</button></form>
+      <span class="who">Signed in as {{ user.username }}{% if admin %} · admin{% endif %}</span>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="view" id="view" tabindex="-1">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="/static/app.js?v={{ version }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

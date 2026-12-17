@@ -1,0 +1,710 @@
+"""Biblioteca web app: browse, search, read and manage the library catalog."""
+import csv, io, json, logging, mimetypes, os, platform, re, shutil, sqlite3, subprocess, threading, time, traceback
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlencode, quote
+
+from fastapi import FastAPI, Request, Form, HTTPException, Depends
+from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, Response, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from . import auth, cite, config, db, files, search, jobs
+from .db import jl
+
+VERSION = '1.0.0'
+HERE = Path(__file__).parent
+class CSRFError(Exception):
+    pass
+
+
+async def csrf_check(request: Request):
+    """Every POST (except sign-in) must carry the session's CSRF token. Runs as a dependency so the parsed
+    form is shared with the route (reading it in middleware would leave the route an empty body)."""
+    if request.method == 'POST' and not request.url.path.startswith('/login'):
+        form = await request.form()
+        sess = getattr(request.state, 'sess', None)
+        if not sess or form.get('csrf') != sess['csrf']:
+            raise CSRFError()
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(csrf_check)])
+
+
+@app.exception_handler(CSRFError)
+async def csrf_error(request: Request, exc: CSRFError):
+    return Response('Invalid or expired form. Go back, reload the page and try again.', 403)
+app.mount('/static', StaticFiles(directory=HERE / 'static'), name='static')
+tpl = Jinja2Templates(directory=HERE / 'templates')
+log = logging.getLogger('ler')
+
+
+# ---------------------------------------------------------------- logging to the database
+class DBLogHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            con = db.connect()
+            con.execute('INSERT INTO app_log(at,level,source,message) VALUES (?,?,?,?)',
+                        (auth.now(), record.levelname, record.name, self.format(record)[:8000]))
+            con.execute('DELETE FROM app_log WHERE id < (SELECT max(id) - 5000 FROM app_log)')
+            con.commit(); con.close()
+        except Exception:
+            pass
+
+
+@app.on_event('startup')
+def startup():
+    db.init()
+    h = DBLogHandler(); h.setLevel(logging.WARNING)
+    logging.getLogger().addHandler(h)
+    log.setLevel(logging.INFO)
+    if not db.get().execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]:
+        log.warning('No admin account yet. Create one with: docker compose exec ler python -m app.cli create-admin')
+
+
+# ---------------------------------------------------------------- middleware: auth gate, headers, errors
+PUBLIC = ('/login', '/static/', '/healthz', '/favicon.ico')
+CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' blob:; script-src 'self'; "
+       "font-src 'self' data: blob:; frame-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; "
+       "object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+
+
+class Gate(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        user, sess = (None, None)
+        if not path.startswith('/static/'):
+            user, sess = auth.current(request)
+        request.state.user, request.state.sess = user, sess
+        if not user and not path.startswith(PUBLIC):
+            if request.method == 'GET' and not path.startswith(('/f/', '/cover/', '/comic/')):
+                return RedirectResponse('/login?next=' + quote(str(request.url.path) + ('?' + request.url.query if request.url.query else '')), 303)
+            return Response('Login required', 401)
+        try:
+            resp = await call_next(request)
+        except Exception as e:
+            log.error('%s %s\n%s', request.method, path, traceback.format_exc())
+            return tpl.TemplateResponse(request, 'error.html', ctx(request, code=500, message='Something went wrong. The error was logged in Settings › Diagnostics.'), status_code=500)
+        resp.headers.setdefault('Content-Security-Policy', CSP)
+        resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        resp.headers.setdefault('Referrer-Policy', 'same-origin')
+        resp.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+        if not path.startswith('/static/'):
+            resp.headers.setdefault('Cache-Control', 'private, no-store' if not path.startswith(('/cover/', '/f/')) else 'private, max-age=3600')
+        return resp
+
+
+app.add_middleware(Gate)
+
+
+# ---------------------------------------------------------------- helpers
+def is_admin(request):
+    u = request.state.user
+    return bool(u and u['role'] == 'admin')
+
+
+def need_admin(request):
+    if not is_admin(request):
+        raise HTTPException(403, 'Administrators only')
+
+
+def audit(request, action, target, detail=''):
+    u = request.state.user
+    with db.tx() as c:
+        c.execute('INSERT INTO audit(at,user,action,target,detail) VALUES (?,?,?,?,?)',
+                  (auth.now(), u['username'] if u else '', action, str(target), detail[:4000] if isinstance(detail, str) else json.dumps(detail)[:4000]))
+    jobs.schedule_csv()
+
+
+def human_size(n):
+    n = n or 0
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if n < 1024 or unit == 'TB':
+            return f'{n:.0f} {unit}' if unit in ('B', 'KB') else f'{n:.1f} {unit}'
+        n /= 1024
+
+
+def authors_short(w):
+    au = jl(w['authors'])
+    fam = [files.family(a) for a in au]
+    if not fam:
+        return ''
+    s = fam[0] if len(fam) == 1 else f'{fam[0]} & {fam[1]}' if len(fam) == 2 else f'{fam[0]} et al.'
+    return s + (' (ed.)' if w['editors_only'] and len(fam) == 1 else ' (eds.)' if w['editors_only'] else '')
+
+
+def display_name(a):
+    """'Family, Given' -> 'Given Family' for reading."""
+    if ',' in a:
+        fam, given = [x.strip() for x in a.split(',', 1)]
+        return f'{given} {fam}'.strip()
+    return a
+
+
+def params_of(request):
+    """Query string -> dict; multi-value keys become lists."""
+    qp = request.query_params
+    out = {k: qp.get(k) for k in qp.keys() if k not in search.MULTI}
+    for k in search.MULTI:
+        out[k] = qp.getlist(k)
+    return out
+
+
+def qs(params, **change):
+    """Rebuild a query string with changes. change value None removes the key; for list keys pass ('toggle', v)."""
+    p = {k: (list(v) if isinstance(v, list) else v) for k, v in params.items()}
+    for k, v in change.items():
+        if isinstance(v, tuple) and v[0] == 'toggle':
+            cur = p.get(k) or []
+            p[k] = [x for x in cur if x != v[1]] if v[1] in cur else cur + [v[1]]
+        elif v is None:
+            p.pop(k, None)
+        else:
+            p[k] = v
+    if 'page' not in change:
+        p.pop('page', None)
+    pairs = []
+    for k, v in p.items():
+        if isinstance(v, list):
+            pairs += [(k, x) for x in v if x not in ('', None)]
+        elif v not in ('', None):
+            pairs.append((k, v))
+    return urlencode(pairs)
+
+
+_nav_cache = {'t': 0, 'admin': None, 'data': None}
+
+
+def nav_data(admin):
+    """Counts for the side navigation; cached for 30 s."""
+    if _nav_cache['data'] and _nav_cache['admin'] == admin and time.time() - _nav_cache['t'] < 30:
+        return _nav_cache['data']
+    con = db.get()
+    vis = '' if admin else "AND w.visibility='public'"
+    forms = dict(con.execute(f"SELECT form, count(*) FROM works w WHERE 1 {vis} GROUP BY form").fetchall())
+    fts = con.execute(f"""SELECT f.filetype, count(DISTINCT wf.work_id) FROM files f JOIN work_files wf ON wf.file_id=f.id
+        JOIN works w ON w.id=wf.work_id WHERE wf.role IN ('primary','alternative') {vis} GROUP BY f.filetype ORDER BY 2 DESC""").fetchall()
+    themes = con.execute(f"""SELECT t.id, t.label, t.form, (SELECT count(DISTINCT coalesce('s'||w.series_id, 'w'||w.id))
+        FROM work_themes wt JOIN works w ON w.id=wt.work_id WHERE wt.theme_id=t.id {vis}) n
+        FROM themes t ORDER BY t.form DESC, t.label""").fetchall()
+    tags = con.execute(f"""SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
+        JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id ORDER BY t.name COLLATE NOCASE""").fetchall()
+    total = con.execute(f"SELECT count(*) FROM works w WHERE 1 {vis}").fetchone()[0]
+    titles = con.execute(f"SELECT count(DISTINCT coalesce('s'||series_id, 'w'||id)) FROM works w WHERE 1 {vis}").fetchone()[0]
+    data = dict(forms=forms, fts=fts, themes=themes, tags=tags, total=total, titles=titles)
+    _nav_cache.update(t=time.time(), admin=admin, data=data)
+    return data
+
+
+def bust_nav():
+    _nav_cache['data'] = None
+
+
+def ctx(request, **kw):
+    admin = is_admin(request)
+    base = dict(request=request, user=request.state.user, admin=admin, csrf=(request.state.sess['csrf'] if request.state.sess else ''),
+                site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION,
+                nav=nav_data(admin) if request.state.user else None, params=params_of(request), qs=qs,
+                authors_short=authors_short, display_name=display_name, human_size=human_size, jl=jl,
+                viewable=config.VIEWABLE)
+    base.update(kw)
+    return base
+
+
+def get_work(request, wid):
+    w = db.get().execute('''SELECT w.*, s.name series_name, s.kind series_kind FROM works w
+                            LEFT JOIN series s ON s.id=w.series_id WHERE w.id=?''', (wid,)).fetchone()
+    if not w or (w['visibility'] != 'public' and not is_admin(request)):
+        raise HTTPException(404, 'Not found')
+    return w
+
+
+def get_file(request, fid):
+    con = db.get()
+    f = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
+    if not f:
+        raise HTTPException(404, 'Not found')
+    if not is_admin(request):
+        ok = con.execute('''SELECT 1 FROM work_files wf JOIN works w ON w.id=wf.work_id
+                            WHERE wf.file_id=? AND w.visibility='public' ''', (fid,)).fetchone()
+        if not ok:
+            raise HTTPException(404, 'Not found')
+    return f
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    if not getattr(request.state, 'user', None) and exc.status_code in (401, 403):
+        return RedirectResponse('/login', 303)
+    if request.url.path.startswith(('/f/', '/cover/', '/comic/', '/api/')):
+        return Response(str(exc.detail), exc.status_code)
+    return tpl.TemplateResponse(request, 'error.html', ctx(request, code=exc.status_code, message=exc.detail), status_code=exc.status_code)
+
+
+# ---------------------------------------------------------------- login
+@app.get('/healthz')
+def healthz():
+    return {'ok': True, 'version': VERSION}
+
+
+@app.get('/login', response_class=HTMLResponse)
+def login_page(request: Request, next: str = '/'):
+    if request.state.user:
+        return RedirectResponse('/', 303)
+    return tpl.TemplateResponse(request, 'login.html', dict(request=request, site=db.setting('site_title', config.SITE_TITLE),
+                                                            next=next, error=None, user=None, nav=None, admin=False, csrf=''))
+
+
+@app.post('/login')
+def login_post(request: Request, username: str = Form(''), password: str = Form(''), next: str = Form('/')):
+    try:
+        token, u = auth.login(username, password, auth.client_ip(request), request.headers.get('user-agent'))
+    except ValueError as e:
+        log.info('login failed for %r from %s', username, auth.client_ip(request))
+        return tpl.TemplateResponse(request, 'login.html', dict(request=request, site=db.setting('site_title', config.SITE_TITLE),
+                                    next=next, error=str(e), user=None, nav=None, admin=False, csrf=''), status_code=401)
+    dest = next if next.startswith('/') and not next.startswith('//') else '/'
+    resp = RedirectResponse(dest, 303)
+    auth.set_cookie(resp, token)
+    return resp
+
+
+@app.post('/logout')
+def logout(request: Request):
+    auth.logout(request)
+    resp = RedirectResponse('/login', 303)
+    resp.delete_cookie(auth.COOKIE, path='/')
+    return resp
+
+
+# ---------------------------------------------------------------- browse / search
+@app.get('/', response_class=HTMLResponse)
+def browse(request: Request):
+    p = params_of(request)
+    view = p.get('view') or request.cookies.get('ler_view') or 'list'
+    rows, total, page, per, err = search.run(p, is_admin(request))
+    themes = dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes'))
+    tags = dict((str(r['id']), r['name']) for r in db.get().execute('SELECT id,name FROM tags'))
+    series = None
+    if p.get('series'):
+        series = db.get().execute('SELECT * FROM series WHERE id=?', (search.to_int(p['series']),)).fetchone()
+    resp = tpl.TemplateResponse(request, 'browse.html', ctx(request, rows=rows, total=total, page=page, per=per, err=err,
+                                view=view, theme_labels=themes, tag_labels=tags, series=series,
+                                pages=(total + per - 1) // per))
+    if p.get('view') in ('list', 'gallery'):
+        resp.set_cookie('ler_view', p['view'], max_age=365 * 86400, samesite='lax', secure=config.COOKIE_SECURE)
+    return resp
+
+
+@app.get('/search', response_class=HTMLResponse)
+def advanced(request: Request):
+    con = db.get()
+    langs = [r[0] for r in con.execute("SELECT language FROM works WHERE coalesce(language,'')<>'' GROUP BY 1 ORDER BY count(*) DESC")]
+    fts = [r[0] for r in con.execute("SELECT filetype FROM files GROUP BY 1 ORDER BY count(*) DESC")]
+    years = con.execute('SELECT min(year), max(year) FROM works').fetchone()
+    return tpl.TemplateResponse(request, 'search.html', ctx(request, langs=langs, filetypes=fts, types=config.TYPES, years=years))
+
+
+@app.get('/series', response_class=HTMLResponse)
+def series_list(request: Request):
+    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    rows = db.get().execute(f'''SELECT s.*, count(w.id) n, min(w.year) y1, max(w.year) y2 FROM series s
+        JOIN works w ON w.series_id=s.id WHERE 1 {vis} GROUP BY s.id ORDER BY s.name COLLATE NOCASE''').fetchall()
+    return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows))
+
+
+@app.get('/folders', response_class=HTMLResponse)
+def folders(request: Request, path: str = ''):
+    path = path.strip('/')
+    con = db.get()
+    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    like = (path + '/') if path else ''
+    rows = con.execute(f'''SELECT f.id, f.path, f.filetype, f.size, f.missing, wf.role, w.id wid, w.title, w.visibility
+        FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id LEFT JOIN works w ON w.id=wf.work_id
+        WHERE f.path LIKE ? ESCAPE '\\' {'AND w.id IS NOT NULL ' + vis if vis else ''}''',
+        (like.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%',)).fetchall()
+    sub, here = {}, []
+    for r in rows:
+        rest = r['path'][len(like):]
+        if '/' in rest:
+            name = rest.split('/', 1)[0]
+            d = sub.setdefault(name, {'n': 0, 'size': 0})
+            d['n'] += 1; d['size'] += r['size'] or 0
+        else:
+            here.append(r)
+    crumbs = []
+    acc = []
+    for part in (path.split('/') if path else []):
+        acc.append(part); crumbs.append((part, '/'.join(acc)))
+    key = lambda s: [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', s)]
+    return tpl.TemplateResponse(request, 'folders.html', ctx(request, fpath=path, crumbs=crumbs,
+                                subs=sorted(sub.items(), key=lambda x: key(x[0])), here=sorted(here, key=lambda r: key(r['path']))))
+
+
+# ---------------------------------------------------------------- record
+def work_files(wid):
+    return db.get().execute('''SELECT f.*, wf.role, wf.note FROM work_files wf JOIN files f ON f.id=wf.file_id
+        WHERE wf.work_id=? ORDER BY CASE wf.role WHEN 'primary' THEN 0 WHEN 'alternative' THEN 1 WHEN 'part' THEN 2 ELSE 3 END, f.path''', (wid,)).fetchall()
+
+
+@app.get('/w/{wid}', response_class=HTMLResponse)
+def record(request: Request, wid: int, edit: int = 0):
+    w = get_work(request, wid)
+    con = db.get()
+    fl = work_files(wid)
+    th = con.execute('''SELECT t.* FROM work_themes wt JOIN themes t ON t.id=wt.theme_id WHERE wt.work_id=?
+                        ORDER BY wt.score DESC''', (wid,)).fetchall()
+    tg = con.execute('SELECT t.* FROM work_tags wt JOIN tags t ON t.id=wt.tag_id WHERE wt.work_id=? ORDER BY t.name COLLATE NOCASE', (wid,)).fetchall()
+    sentence = db.setting('cite_sentence_case', '1') == '1'
+    ref_text, ref_html = cite.apa(w, w['series_name'], sentence)
+    siblings = []
+    if w['series_id']:
+        siblings = con.execute(f'''SELECT id, title, series_index, year FROM works WHERE series_id=? {'' if is_admin(request) else "AND visibility='public'"}
+            ORDER BY CAST(series_index AS REAL), series_index, year''', (w['series_id'],)).fetchall()
+    editing = bool(edit) and is_admin(request)
+    extra = {}
+    if editing:
+        extra = dict(all_themes=con.execute('SELECT * FROM themes ORDER BY form DESC, label').fetchall(),
+                     all_tags=[r[0] for r in con.execute('SELECT name FROM tags ORDER BY name COLLATE NOCASE')],
+                     all_series=con.execute('SELECT id, name FROM series ORDER BY name COLLATE NOCASE').fetchall(),
+                     types=config.TYPES, std_names={f['id']: standard_path(w, f, fl) for f in fl})
+    hist = con.execute("SELECT * FROM audit WHERE target=? ORDER BY id DESC LIMIT 20", (f'work:{wid}',)).fetchall() if is_admin(request) else []
+    return tpl.TemplateResponse(request, 'record.html', ctx(request, w=w, files=fl, themes=th, tags=tg, ref_text=ref_text,
+                                ref_html=ref_html, siblings=siblings, editing=editing, history=hist,
+                                msg=request.query_params.get('msg'), **extra))
+
+
+def standard_path(w, f, fl=None):
+    """Where the naming convention would put this file (folder kept, name standardised)."""
+    folder = os.path.dirname(f['path'])
+    base = files.base_name(w, w['series_name'] if 'series_name' in w.keys() else None)
+    ext = (f['ext'] or os.path.splitext(f['path'])[1].lstrip('.')).lower()
+    role = f['role'] if 'role' in f.keys() else 'primary'
+    if role == 'part':
+        return f['path']
+    if role == 'ancillary':
+        stem = os.path.splitext(os.path.basename(f['path']))[0]
+        return f"{folder}/{base} [{files.clean(stem)}].{ext}".lstrip('/')
+    name = f'{base}.{ext}'
+    if role != 'primary' and fl:
+        same = [x for x in fl if x['id'] != f['id'] and (x['ext'] or '').lower() == ext and x['role'] in ('primary', 'alternative')]
+        if same:
+            name = f"{base} [{'scan' if not f['has_text'] and ext == 'pdf' else 'alt'}{'' if len(same) == 1 else ' ' + str(len(same))}].{ext}"
+    return f'{folder}/{name}'.lstrip('/')
+
+
+def clean_list(text, sep='\n'):
+    return [x.strip() for x in re.split(sep, text or '') if x.strip()]
+
+
+@app.post('/w/{wid}')
+async def record_save(request: Request, wid: int):
+    need_admin(request)
+    w = get_work(request, wid)
+    f = await request.form()
+    g = lambda k: (f.get(k) or '').strip()
+    year = search.to_int(g('year'))
+    authors = clean_list(g('authors'))
+    keywords = clean_list(g('keywords'), r'[,;\n]')
+    con = db.get()
+    before = dict(w)
+    with db.tx() as c:
+        series_id = search.to_int(g('series_id')) or None
+        if g('series_new'):
+            c.execute('INSERT OR IGNORE INTO series(name,kind,source) VALUES (?,?,?)', (g('series_new'), g('series_kind') or 'collection', 'manual'))
+            series_id = c.execute('SELECT id FROM series WHERE name=?', (g('series_new'),)).fetchone()[0]
+        c.execute('''UPDATE works SET type=?, form=?, title=?, subtitle=?, authors=?, editors_only=?, year=?, edition=?, volume=?,
+            publisher=?, container=?, doi=?, isbn=?, language=?, area=?, keywords=?, visibility=?, needs_review=?, notes=?,
+            series_id=?, series_index=?, updated_at=? WHERE id=?''',
+            (g('type') or None, g('form') if g('form') in config.FORMS else 'non-fiction', g('title') or 'Untitled', g('subtitle'),
+             json.dumps(authors, ensure_ascii=False), 1 if f.get('editors_only') else 0, year, g('edition'), g('volume'),
+             g('publisher'), g('container'), g('doi'), g('isbn'), g('language'), g('area') or None,
+             json.dumps(keywords, ensure_ascii=False), 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
+             g('notes'), series_id, g('series_index') or None, auth.now(), wid))
+        # themes: checked boxes + optional new theme
+        chosen = set(f.getlist('theme'))
+        if g('theme_new'):
+            tid = re.sub(r'[^a-z0-9]+', '-', g('theme_new').lower()).strip('-')[:40] or 'theme'
+            c.execute('INSERT OR IGNORE INTO themes(id,label,form,keywords) VALUES (?,?,?,?)', (tid, g('theme_new'), g('form') or 'non-fiction', '[]'))
+            chosen.add(tid)
+        old = {r[0] for r in c.execute('SELECT theme_id FROM work_themes WHERE work_id=?', (wid,))}
+        for t in old - chosen:
+            c.execute('DELETE FROM work_themes WHERE work_id=? AND theme_id=?', (wid, t))
+        for t in chosen - old:
+            c.execute("INSERT OR IGNORE INTO work_themes(work_id,theme_id,score,source) VALUES (?,?,9,'manual')", (wid, t))
+        # tags: comma separated names, created when new
+        c.execute('DELETE FROM work_tags WHERE work_id=?', (wid,))
+        for name in clean_list(g('tags'), r'[,;\n]'):
+            c.execute('INSERT OR IGNORE INTO tags(name) VALUES (?)', (name[:80],))
+            tag_id = c.execute('SELECT id FROM tags WHERE name=?', (name[:80],)).fetchone()[0]
+            c.execute('INSERT OR IGNORE INTO work_tags(work_id,tag_id) VALUES (?,?)', (wid, tag_id))
+        # file roles
+        for key in f.keys():
+            m = re.fullmatch(r'role_(\d+)', key)
+            if m and f[key] in ('primary', 'alternative', 'part', 'ancillary'):
+                c.execute('UPDATE work_files SET role=? WHERE work_id=? AND file_id=?', (f[key], wid, int(m.group(1))))
+        if f.get('primary'):
+            pid = search.to_int(f['primary'])
+            c.execute("UPDATE work_files SET role='alternative' WHERE work_id=? AND role='primary' AND file_id<>?", (wid, pid))
+            c.execute("UPDATE work_files SET role='primary' WHERE work_id=? AND file_id=?", (wid, pid))
+        db.refresh_work_derived(c, wid)
+        db.reindex(c, wid)
+    after = dict(con.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone())
+    changed = {k: [before.get(k), after.get(k)] for k in after if before.get(k) != after.get(k) and k not in ('updated_at', 'themes')}
+    audit(request, 'edit', f'work:{wid}', changed)
+    bust_nav()
+    return RedirectResponse(f'/w/{wid}?edit=1&msg=Saved', 303)
+
+
+@app.post('/w/{wid}/files')
+async def record_files(request: Request, wid: int):
+    """File actions from the edit view: rename to standard, move to BIN, detach, attach by path."""
+    need_admin(request)
+    w = get_work(request, wid)
+    f = await request.form()
+    action, fid = f.get('action'), search.to_int(f.get('file_id'))
+    con = db.get()
+    msg = ''
+    try:
+        if action == 'rename_all' or action == 'rename':
+            fl = work_files(wid)
+            done = 0
+            for fr in fl:
+                if action == 'rename' and fr['id'] != fid:
+                    continue
+                new = standard_path(w, fr, fl)
+                if new != fr['path']:
+                    files.rename(fr['path'], new)
+                    with db.tx() as c:
+                        c.execute('UPDATE files SET path=?, name=? WHERE id=?', (new, os.path.basename(new), fr['id']))
+                    audit(request, 'rename-file', f'work:{wid}', {'from': fr['path'], 'to': new})
+                    done += 1
+            msg = f'{done} file(s) renamed'
+        elif action == 'bin' and fid:
+            fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
+            dst = files.move_to_bin(fr['path'], 'deleted from website')
+            with db.tx() as c:
+                c.execute('''INSERT INTO removed_files(path,name,sha256,size,date_added,reason,moved_to,removed_at)
+                             VALUES (?,?,?,?,?,?,?,?)''', (fr['path'], fr['name'], fr['sha256'], fr['size'], fr['date_added'], 'deleted', str(dst), auth.now()))
+                c.execute('DELETE FROM work_files WHERE file_id=?', (fid,))
+                c.execute('DELETE FROM files WHERE id=?', (fid,))
+                c.execute('DELETE FROM file_text WHERE file_id=?', (fid,))
+                db.refresh_work_derived(c, wid); db.reindex(c, wid)
+            audit(request, 'bin-file', f'work:{wid}', fr['path'])
+            msg = 'File moved to the BIN'
+        elif action == 'detach' and fid:
+            with db.tx() as c:
+                c.execute('DELETE FROM work_files WHERE work_id=? AND file_id=?', (wid, fid))
+                db.refresh_work_derived(c, wid); db.reindex(c, wid)
+            audit(request, 'detach-file', f'work:{wid}', str(fid))
+            msg = 'File detached; it is now listed under Settings › Catalog › Unlinked files'
+        elif action == 'attach':
+            path = files.nfc((f.get('path') or '').strip().strip('/'))
+            fr = con.execute('SELECT * FROM files WHERE path=?', (path,)).fetchone()
+            if not fr:
+                if not files.exists(path):
+                    raise ValueError('No such file in the library: ' + path)
+                fr_id = jobs.add_file_row(path)
+                fr = con.execute('SELECT * FROM files WHERE id=?', (fr_id,)).fetchone()
+            role = f.get('role') if f.get('role') in ('primary', 'alternative', 'part', 'ancillary') else 'alternative'
+            with db.tx() as c:
+                c.execute('DELETE FROM work_files WHERE file_id=?', (fr['id'],))
+                if role == 'primary':
+                    c.execute("UPDATE work_files SET role='alternative' WHERE work_id=? AND role='primary'", (wid,))
+                c.execute('INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,?)', (wid, fr['id'], role))
+                db.refresh_work_derived(c, wid); db.reindex(c, wid)
+            audit(request, 'attach-file', f'work:{wid}', path)
+            msg = 'File attached'
+    except (OSError, ValueError, PermissionError) as e:
+        log.warning('file action %s on work %s failed: %s', action, wid, e)
+        msg = f'Failed: {e}'
+    bust_nav()
+    return RedirectResponse(f'/w/{wid}?edit=1&msg=' + quote(msg), 303)
+
+
+@app.post('/w/{wid}/delete')
+async def record_delete(request: Request, wid: int):
+    need_admin(request)
+    get_work(request, wid)
+    f = await request.form()
+    n = jobs.delete_works([wid], with_files=bool(f.get('with_files')), user=request.state.user['username'])
+    audit(request, 'delete', f'work:{wid}', f'with_files={bool(f.get("with_files"))}; {n} file(s) to BIN')
+    bust_nav()
+    return RedirectResponse('/?msg=' + quote('Record deleted'), 303)
+
+
+@app.post('/new')
+async def record_new(request: Request):
+    need_admin(request)
+    f = await request.form()
+    title = (f.get('title') or 'Untitled').strip()
+    with db.tx() as c:
+        wid = c.execute('''INSERT INTO works(citekey,type,title,authors,form,visibility,needs_review,date_added,updated_at)
+                           VALUES (?,?,?,?,?,?,1,?,?)''', (f'new{int(time.time() * 1000)}', f.get('type') or 'book', title, '[]',
+                                                           'non-fiction', 'public', auth.now(), auth.now())).lastrowid
+        fid = search.to_int(f.get('file_id'))
+        if fid:
+            c.execute('DELETE FROM work_files WHERE file_id=?', (fid,))
+            c.execute("INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,'primary')", (wid, fid))
+            fr = c.execute('SELECT date_added FROM files WHERE id=?', (fid,)).fetchone()
+            if fr and fr[0]:
+                c.execute('UPDATE works SET date_added=? WHERE id=?', (fr[0], wid))
+        db.refresh_work_derived(c, wid); db.reindex(c, wid)
+    audit(request, 'create', f'work:{wid}', title)
+    bust_nav()
+    return RedirectResponse(f'/w/{wid}?edit=1', 303)
+
+
+# ---------------------------------------------------------------- files, covers, readers
+def _disposition(kind, name):
+    return f"{kind}; filename*=UTF-8''{quote(name)}"
+
+
+@app.get('/f/{fid}')
+def serve_file(request: Request, fid: int, dl: int = 0):
+    f = get_file(request, fid)
+    try:
+        p = files.abs_path(f['path'])
+    except PermissionError:
+        raise HTTPException(404, 'Not found')
+    if not p.exists() or not p.is_file():
+        raise HTTPException(404, 'File not found on disk')
+    mt = mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
+    ft = (f['filetype'] or '').lower()
+    headers = {'Content-Disposition': _disposition('attachment' if dl else 'inline', p.name)}
+    if ft in ('html', 'htm', 'txt', 'svg', 'xml') or mt in ('text/html', 'image/svg+xml'):
+        headers['Content-Security-Policy'] = 'sandbox; default-src none; img-src data:; style-src unsafe-inline'
+        if mt == 'text/html' and not dl:
+            mt = 'text/html'
+    elif ft == 'pdf':
+        headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'self'"
+    if mt.startswith('text/') and 'charset' not in mt:
+        mt += '; charset=utf-8'
+    return FileResponse(p, media_type=mt, headers=headers)
+
+
+PLACEHOLDER = None
+
+
+@app.get('/cover/{fid}')
+def cover(request: Request, fid: int):
+    f = get_file(request, fid)
+    out = config.COVERS_DIR / f'{fid}.webp'
+    none = config.COVERS_DIR / f'{fid}.none'
+    if not out.exists() and not none.exists():
+        if not files.make_cover(f):
+            none.touch()
+    if out.exists():
+        return FileResponse(out, media_type='image/webp')
+    return Response(status_code=204)
+
+
+@app.get('/read/{fid}', response_class=HTMLResponse)
+def reader(request: Request, fid: int):
+    f = get_file(request, fid)
+    w = db.get().execute('''SELECT w.* FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=?''', (fid,)).fetchone()
+    kind = config.VIEWABLE.get((f['filetype'] or '').lower())
+    if not kind:
+        return RedirectResponse(f'/f/{fid}?dl=1', 303)
+    return tpl.TemplateResponse(request, 'reader.html', ctx(request, f=f, w=w, kind=kind))
+
+
+@app.get('/comic/{fid}/pages')
+def comic_pages(request: Request, fid: int):
+    f = get_file(request, fid)
+    try:
+        names = files.archive_list(files.abs_path(f['path']))
+    except Exception as e:
+        log.warning('comic list %s: %s', fid, e)
+        raise HTTPException(500, 'Could not open archive')
+    return {'pages': len(names)}
+
+
+@app.get('/comic/{fid}/p/{n}')
+def comic_page(request: Request, fid: int, n: int):
+    f = get_file(request, fid)
+    p = files.abs_path(f['path'])
+    names = files.archive_list(p)
+    if not 0 <= n < len(names):
+        raise HTTPException(404, 'No such page')
+    data = files.archive_member(p, names[n])
+    mt = mimetypes.guess_type(names[n])[0] or 'image/jpeg'
+    return Response(data, media_type=mt, headers={'Cache-Control': 'private, max-age=86400'})
+
+
+# ---------------------------------------------------------------- CSV export
+WORK_COLS = ['id', 'citekey', 'form', 'type', 'title', 'subtitle', 'authors', 'editors_only', 'year', 'edition', 'volume',
+             'publisher', 'container', 'doi', 'isbn', 'language', 'area', 'series', 'series_index', 'themes', 'tags', 'keywords',
+             'visibility', 'needs_review', 'date_added', 'primary_filetype', 'filetypes', 'primary_file', 'notes']
+
+
+def works_csv_rows(ids=None, admin=True):
+    con = db.get()
+    where = '' if admin else "WHERE w.visibility='public'"
+    if ids is not None:
+        where = (where + (' AND ' if where else 'WHERE ')) + f"w.id IN ({','.join(str(int(i)) for i in ids) or '0'})"
+    for w in con.execute(f'''SELECT w.*, s.name series,
+            (SELECT group_concat(t.name, '; ') FROM work_tags wt JOIN tags t ON t.id=wt.tag_id WHERE wt.work_id=w.id) tagnames,
+            (SELECT f.path FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE wf.work_id=w.id AND wf.role='primary') pfile
+            FROM works w LEFT JOIN series s ON s.id=w.series_id {where} ORDER BY w.title COLLATE NOCASE'''):
+        yield [w['id'], w['citekey'], w['form'], w['type'], w['title'], w['subtitle'], '; '.join(jl(w['authors'])), w['editors_only'],
+               w['year'], w['edition'], w['volume'], w['publisher'], w['container'], w['doi'], w['isbn'], w['language'], w['area'],
+               w['series'], w['series_index'], '; '.join(jl(w['themes'])), w['tagnames'] or '', '; '.join(jl(w['keywords'])),
+               w['visibility'], w['needs_review'], w['date_added'], w['primary_filetype'], '; '.join(jl(w['filetypes'])),
+               w['pfile'], w['notes']]
+
+
+def csv_response(header, rows, name):
+    buf = io.StringIO()
+    wr = csv.writer(buf)
+    wr.writerow(header)
+    wr.writerows(rows)
+    return Response('﻿' + buf.getvalue(), media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': _disposition('attachment', name)})
+
+
+@app.get('/export/works.csv')
+def export_works(request: Request):
+    return csv_response(WORK_COLS, works_csv_rows(admin=is_admin(request)), 'works.csv')
+
+
+@app.get('/export/results.csv')
+def export_results(request: Request):
+    p = params_of(request)
+    return csv_response(WORK_COLS, works_csv_rows(search.ids(p, is_admin(request)), admin=is_admin(request)), 'search-results.csv')
+
+
+@app.get('/export/files.csv')
+def export_files(request: Request):
+    need_admin(request)
+    return csv_response(*jobs.files_csv(), 'files.csv')
+
+
+# ---------------------------------------------------------------- account (any user)
+@app.get('/account', response_class=HTMLResponse)
+def account(request: Request, msg: str = ''):
+    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg))
+
+
+@app.post('/account')
+def account_post(request: Request, current: str = Form(''), new: str = Form(''), new2: str = Form('')):
+    u = request.state.user
+    try:
+        auth.ph.verify(u['pw_hash'], current)
+    except Exception:
+        return RedirectResponse('/account?msg=' + quote('Current password is wrong'), 303)
+    if new != new2:
+        return RedirectResponse('/account?msg=' + quote('The new passwords do not match'), 303)
+    try:
+        auth.set_password(u['id'], new)
+    except ValueError as e:
+        return RedirectResponse('/account?msg=' + quote(str(e)), 303)
+    auth.end_sessions(u['id'], keep_token=request.cookies.get(auth.COOKIE))
+    audit(request, 'password', f"user:{u['id']}", 'changed own password')
+    return RedirectResponse('/account?msg=' + quote('Password changed. Other sessions were signed out.'), 303)
+
+
+# ---------------------------------------------------------------- settings (admin)
+from . import settings_routes  # noqa: E402  (registers /settings/* routes)
+settings_routes.register(app, tpl, ctx, need_admin, audit, bust_nav)
