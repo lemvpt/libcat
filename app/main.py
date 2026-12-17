@@ -1,5 +1,5 @@
 """Biblioteca web app: browse, search, read and manage the library catalog."""
-import csv, io, json, logging, mimetypes, os, platform, re, shutil, sqlite3, subprocess, threading, time, traceback
+import csv, io, json, unicodedata, logging, mimetypes, os, platform, re, shutil, sqlite3, subprocess, threading, time, traceback
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode, quote
@@ -312,6 +312,39 @@ def series_list(request: Request):
     rows = db.get().execute(f'''SELECT s.*, count(w.id) n, min(w.year) y1, max(w.year) y2 FROM series s
         JOIN works w ON w.series_id=s.id WHERE 1 {vis} GROUP BY s.id ORDER BY s.name COLLATE NOCASE''').fetchall()
     return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows))
+
+
+@app.get('/authors', response_class=HTMLResponse)
+def authors_index(request: Request):
+    """Every author/editor name with the number of records that list it, sorted by family name."""
+    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    rows = db.get().execute(f'''SELECT trim(j.value) name, count(DISTINCT w.id) n FROM works w, json_each(w.authors) j
+        WHERE trim(j.value) <> '' {vis} GROUP BY trim(j.value) COLLATE NOCASE''').fetchall()
+    key = lambda r: unicodedata.normalize('NFKD', r['name']).encode('ascii', 'ignore').decode().lower().lstrip(" '\"(")
+    items = [(r['name'], r['n'], '/?' + qs({}, author='"' + r['name'].replace('"', '') + '"')) for r in sorted(rows, key=key)]
+    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind='authors', heading='Authors', items=items, groups=None,
+                                noun='author'))
+
+
+@app.get('/themes', response_class=HTMLResponse)
+def themes_index(request: Request):
+    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    rows = db.get().execute(f'''SELECT t.id, t.label, t.form, count(DISTINCT w.id) n FROM themes t
+        LEFT JOIN work_themes wt ON wt.theme_id=t.id LEFT JOIN works w ON w.id=wt.work_id {vis}
+        GROUP BY t.id ORDER BY t.label COLLATE NOCASE''').fetchall()
+    groups = [(label, [(r['label'], r['n'], '/?theme=' + r['id']) for r in rows if (r['form'] == 'fiction') == (form == 'fiction')])
+              for form, label in (('non-fiction', 'Non-fiction'), ('fiction', 'Fiction genres'))]
+    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind='themes', heading='Themes', groups=groups,
+                                items=[i for _, g in groups for i in g], noun='theme'))
+
+
+@app.get('/tags', response_class=HTMLResponse)
+def tags_index(request: Request):
+    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    rows = db.get().execute(f'''SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
+        JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id ORDER BY t.name COLLATE NOCASE''').fetchall()
+    items = [(r['name'], r['n'], f"/?tag={r['id']}") for r in rows]
+    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind='tags', heading='Tags', items=items, groups=None, noun='tag'))
 
 
 @app.get('/folders', response_class=HTMLResponse)

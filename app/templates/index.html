@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}{{ heading }} · {{ site }}{% endblock %}
+{% block content %}
+<header class="head"><h1>{{ heading }}</h1></header>
+
+<div class="toolbar idx-tools">
+  <div class="nav-search idx-search" role="search">
+    <label class="sr-only" for="idx-q">Find {{ noun }}</label>
+    <input id="idx-q" type="search" placeholder="Find {{ noun }}" autocomplete="off" data-filter="#idx-list" data-filter-count="#idx-n" autofocus>
+    <span class="icon-btn" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></span>
+  </div>
+  <span class="sp"></span>
+  <span class="count num" id="idx-n" data-noun="{{ noun }}">{{ '{:,}'.format(items|length) }} {{ noun if items|length == 1 else noun ~ 's' }}</span>
+</div>
+
+<div id="idx-list" class="idx">
+  {% if groups %}
+    {% for label, g in groups %}
+    <section class="idx-group" data-group>
+      <h2 class="nav-g">{{ label }}</h2>
+      <ul class="idx-list">
+        {% for name, n, href in g %}<li data-item><a href="{{ href }}"><span>{{ name }}</span><span class="n">{{ n }}</span></a></li>{% endfor %}
+      </ul>
+    </section>
+    {% endfor %}
+  {% else %}
+    <ul class="idx-list">
+      {% for name, n, href in items %}<li data-item><a href="{{ href }}"><span>{{ name }}</span><span class="n">{{ n }}</span></a></li>{% endfor %}
+    </ul>
+  {% endif %}
+  <p class="muted idx-none" hidden>No {{ noun }} matches.</p>
+</div>
+{% endblock %}

@@ -38,6 +38,9 @@
         <li><a href="/" {% if path == '/' and not request.url.query %}aria-current="page"{% endif %}><span>Everything</span><span class="n">{{ '{:,}'.format(nav.total) }}</span></a></li>
         <li><a href="/?form=non-fiction" {% if p.form == 'non-fiction' %}aria-current="page"{% endif %}><span>Non-fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('non-fiction', 0)) }}</span></a></li>
         <li><a href="/?form=fiction" {% if p.form == 'fiction' %}aria-current="page"{% endif %}><span>Fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('fiction', 0)) }}</span></a></li>
+        <li><a href="/authors" {% if path == '/authors' %}aria-current="page"{% endif %}><span>Authors</span></a></li>
+        <li><a href="/themes" {% if path == '/themes' %}aria-current="page"{% endif %}><span>Themes</span></a></li>
+        <li><a href="/tags" {% if path == '/tags' %}aria-current="page"{% endif %}><span>Tags</span></a></li>
         <li><a href="/series" {% if path == '/series' %}aria-current="page"{% endif %}><span>Series &amp; collections</span></a></li>
         <li><a href="/folders" {% if path == '/folders' %}aria-current="page"{% endif %}><span>Folders</span></a></li>
         <li><a href="/?sort=added" {% if p.sort == 'added' and path == '/' %}aria-current="page"{% endif %}><span>Recently added</span></a></li>

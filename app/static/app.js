@@ -50,7 +50,17 @@
     const list = $(inp.dataset.filter);
     inp.addEventListener('input', () => {
       const q = inp.value.trim().toLowerCase();
-      $$('label, [data-item]', list).forEach(l => l.hidden = q && !(l.textContent + ' ' + [...l.querySelectorAll('input[type=text]')].map(i => i.value).join(' ')).toLowerCase().includes(q) && !l.querySelector('input:checked'));
+      const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();   // accents don't matter
+      const fq = fold(q);
+      let shown = 0;
+      $$('label, [data-item]', list).forEach(l => {
+        l.hidden = fq && !fold(l.textContent + ' ' + [...l.querySelectorAll('input[type=text]')].map(i => i.value).join(' ')).includes(fq) && !l.querySelector('input:checked');
+        if (!l.hidden) shown++;
+      });
+      $$('[data-group]', list).forEach(g => g.hidden = !$('[data-item]:not([hidden])', g));
+      const none = $('.idx-none', list); if (none) none.hidden = shown > 0;
+      const cnt = inp.dataset.filterCount && $(inp.dataset.filterCount);
+      if (cnt) { const noun = cnt.dataset.noun; cnt.textContent = shown.toLocaleString('en') + ' ' + (shown === 1 ? noun : noun + 's'); }
     });
   });
 

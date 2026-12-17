@@ -356,6 +356,18 @@ legend{padding:0}
 .adv-d .checkgrid{border-top:0;padding:0 0 var(--s2) 21px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .adv-note{display:flex;margin:0 0 var(--s2) 21px}
 
+/* ---------- authors / themes / tags index ---------- */
+.idx-tools{margin-bottom:var(--s3);max-width:720px}
+.idx-search{flex:0 1 360px;min-width:220px}
+.idx{max-width:720px}
+.idx-group + .idx-group{margin-top:var(--s4)}
+.idx-list{border-top:1px solid var(--hair)}
+.idx-list a{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s2);padding:9px 0;border-bottom:1px solid var(--hair);text-decoration:none;font-size:15px}
+.idx-list a span:first-child{min-width:0;overflow-wrap:anywhere}
+.idx-list a:hover{color:var(--accent)}
+.idx-list .n{color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums;flex:none}
+.idx-none{margin-top:var(--s2)}
+
 /* ---------- settings: themes and tags ---------- */
 .new-d{margin-bottom:var(--s2)}
 .new-d > summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--accent)}
