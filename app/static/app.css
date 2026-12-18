@@ -66,6 +66,7 @@ ul,ol{margin:0;padding:0;list-style:none}
 .nav-list label .n{margin-left:auto}
 .nav-list input[type=checkbox]{accent-color:var(--accent);margin:0 2px 0 0;flex:none;width:15px;height:15px;transform:translateY(2px)}
 .nav-list label:has(input:checked){color:var(--fg);font-weight:600}
+.ft-list{display:flex;flex-wrap:wrap;gap:6px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hair);border-radius:var(--r);padding:2px 8px;font-size:12px;font-weight:600;letter-spacing:.04em;
   text-transform:uppercase;text-decoration:none;color:var(--muted);line-height:1.6;background:transparent}
 .chip .n{font-weight:400;color:var(--faint)}

@@ -47,6 +47,12 @@
       </ul>
     </nav>
 
+    <nav class="ft-list" aria-label="File types">
+      {% for ft, n in nav.fts %}
+      <a class="chip{% if ft in (p.ft or []) %} on{% endif %}" href="/?{{ qs(p, ft=('toggle', ft)) if path == '/' else 'ft=' ~ ft }}" {% if ft in (p.ft or []) %}aria-current="page"{% endif %}>{{ ft }} <span class="n">{{ n }}</span></a>
+      {% endfor %}
+    </nav>
+
     <form class="auto nav-filters" action="/" method="get">
       {% if path == '/' %}{% for k, v in p.items() %}{% if k not in ('theme', 'tag', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}{% endif %}
       <details class="nav-d" id="d-themes" {% if p.theme %}open{% endif %}>
