@@ -19,6 +19,16 @@ def now():
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+def trim():
+    """Give freed memory back to the system after heavy work (covers, scans). glibc only; no-op elsewhere."""
+    import ctypes, ctypes.util, gc
+    gc.collect()
+    try:
+        ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6').malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 def start(name, fn, *args):
     """Run fn in a thread unless that job is already running."""
     with _lock:
@@ -35,6 +45,7 @@ def start(name, fn, *args):
             STATE[name].update(message=f'failed: {e}')
         finally:
             STATE[name].update(running=False, finished=now())
+            trim()
     threading.Thread(target=run, daemon=True).start()
     return True
 

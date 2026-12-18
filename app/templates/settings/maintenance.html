@@ -1,0 +1,19 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Maintenance{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>Jobs run in the background; you can leave the page. {% if last_scan %}Last scan {{ last_scan.at[:16]|replace('T', ' ') }}: {{ last_scan.total }} files, {{ last_scan.new }} new, {{ last_scan.moved }} followed, {{ last_scan.missing }} missing.{% endif %}</p>
+  <div class="tbl-wrap"><table class="tbl"><tbody>
+    {% for job, label, desc in (
+      ('scan', 'Scan library', 'Find files added, moved or deleted outside the app. New files appear under Unlinked files; files renamed or moved elsewhere are followed when name and size match.'),
+      ('covers', 'Generate covers', 'Make thumbnails for all main files now, instead of on first view.'),
+      ('covers-retry', 'Retry failed covers', 'Forget earlier failures and try again.'),
+      ('themes', 'Assign themes', 'Give themes to records that have none, from their keywords and the theme keyword lists.'),
+      ('reindex', 'Rebuild search index', 'Only needed if search results look incomplete.'),
+      ('csv', 'Write CSV snapshot', 'Writes works.csv and files.csv to the data folder (done automatically after every change).')) %}
+    <tr><td class="act"><form class="job-form" method="post" action="/settings/catalog/job"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="job" value="{{ job }}">{{ label }}</button></form></td><td class="muted">{{ desc }}</td></tr>
+    {% endfor %}
+  </tbody></table></div>
+  <div id="jobs" aria-live="polite"></div>
+</section>
+{% endblock %}

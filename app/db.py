@@ -56,6 +56,7 @@ def connect():
     con.row_factory = sqlite3.Row
     con.execute('PRAGMA foreign_keys=OFF')
     con.execute('PRAGMA busy_timeout=30000')
+    con.execute('PRAGMA cache_size=-1024')      # 1 MB page cache per connection (one per worker thread)
     return con
 
 

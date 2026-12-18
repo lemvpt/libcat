@@ -1,0 +1,18 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}BIN{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>Removed files wait in <code>_BIN</code> inside the library, never catalogued, until you empty it. Emptying deletes them permanently and cannot be undone (other sync peers may keep their own archive copy). {{ bin.files }} files · {{ human_size(bin.size) }}.</p>
+  {% if bin.groups %}
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Folder</th><th class="num">Files</th><th class="num">Size</th></tr></thead>
+    <tbody>{% for g in bin.groups %}<tr><td><a href="/settings/bin/{{ g.name|urlencode }}">{{ g.name }}</a></td><td class="num">{{ g.files }}</td><td class="num">{{ human_size(g.size) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <form class="inline" method="post" action="/settings/bin/empty">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="conf" class="faint">Type EMPTY to delete everything in the BIN</label><input id="conf" name="confirm" type="text" autocomplete="off" style="width:120px">
+    <button class="btn small danger" type="submit">Empty BIN</button>
+  </form>
+  {% else %}<p class="faint">Empty.</p>{% endif %}
+</section>
+{% endblock %}

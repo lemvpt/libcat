@@ -1,119 +1,25 @@
 {% extends 'settings/_layout.html' %}
-{% block heading %}Catalog{% endblock %}
+{% block heading %}Find and add{% endblock %}
 {% block body %}
 <section class="sec" id="find">
-  <h2>Find</h2>
-  <p>Searches as an administrator include hidden records. The <a href="/search">advanced search</a> has catalog-status filters (review, missing files, without main file).</p>
+  <h2>Find a record</h2>
+  <p>Searches as an administrator include hidden records. The <a href="/search">advanced search</a> also filters by catalog status.</p>
   <form class="inline" action="/" method="get" role="search">
     <label class="sr-only" for="fq">Search the catalog</label>
-    <input id="fq" name="q" type="search" placeholder="Title, author, DOI, file name…" style="min-width:320px">
+    <input id="fq" name="q" type="search" placeholder="Title, author, DOI, file name…" style="min-width:min(320px,100%)">
     <button class="btn small" type="submit">Find</button>
-    <a class="linkish" href="/?review=1">Review queue</a> · <a class="linkish" href="/?vis=hidden">Hidden</a> · <a class="linkish" href="/?missing=1">Missing files</a> · <a class="linkish" href="/?nofile=1">Without file</a>
   </form>
-</section>
-
-<section class="sec" id="export">
-  <h2>Export</h2>
-  <p>CSV files (UTF-8, comma separated) open in any spreadsheet. To export part of the catalog, filter the library and choose <b>Export or delete…</b> above the list, or use the CSV link of a file type below. An up-to-date copy of both files is also kept in the data folder (<code>data/csv/</code>).</p>
-  <span class="inline"><a class="btn small ghost" href="/export/works.csv">All records · works.csv</a><a class="btn small ghost" href="/export/files.csv">All files · files.csv</a></span>
+  <p class="inline"><a class="linkish" href="/?vis=hidden">Hidden records</a> · <a class="linkish" href="/?missing=1">Records with missing files</a> · <a class="linkish" href="/?nofile=1">Records without a file</a></p>
 </section>
 
 <section class="sec" id="add">
   <h2>Add a record</h2>
-  <p>Creates an empty record and opens it in edit mode. To make a record from a file already in the library, use Unlinked files below, or attach the file from the record's edit view.</p>
+  <p>Creates an empty record and opens it in edit mode. To make records from files already in the library, use <a href="/settings/unlinked">Unlinked files</a>, or attach a file from a record's edit view.</p>
   <form class="inline" method="post" action="/new">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="sr-only" for="nt">Title</label><input id="nt" name="title" type="text" placeholder="Title" required style="min-width:320px">
+    <label class="sr-only" for="nt">Title</label><input id="nt" name="title" type="text" placeholder="Title" required style="min-width:min(320px,100%)">
     <select name="type" aria-label="Type">{% for t in types %}<option>{{ t }}</option>{% endfor %}</select>
     <button class="btn small" type="submit">Create</button>
-  </form>
-</section>
-
-<section class="sec" id="scan">
-  <h2>Maintenance</h2>
-  <p>Jobs run in the background; you can leave the page. {% if last_scan %}Last scan {{ last_scan.at[:16]|replace('T', ' ') }}: {{ last_scan.total }} files, {{ last_scan.new }} new, {{ last_scan.moved }} followed, {{ last_scan.missing }} missing.{% endif %}</p>
-  <div class="tbl-wrap"><table class="tbl"><tbody>
-    {% for job, label, desc in (
-      ('scan', 'Scan library', 'Find files added, moved or deleted outside the app. New files appear under Unlinked files; files renamed or moved elsewhere are followed when name and size match.'),
-      ('covers', 'Generate covers', 'Make thumbnails for all main files now, instead of on first view.'),
-      ('covers-retry', 'Retry failed covers', 'Forget earlier failures and try again.'),
-      ('themes', 'Assign themes', 'Give themes to records that have none, from their keywords and the theme keyword lists.'),
-      ('reindex', 'Rebuild search index', 'Only needed if search results look incomplete.'),
-      ('csv', 'Write CSV snapshot', 'Writes works.csv and files.csv to the data folder (done automatically after every change).')) %}
-    <tr><td style="width:200px"><form class="job-form" method="post" action="/settings/catalog/job"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="job" value="{{ job }}">{{ label }}</button></form></td><td class="muted">{{ desc }}</td></tr>
-    {% endfor %}
-  </tbody></table></div>
-  <div id="jobs" aria-live="polite"></div>
-</section>
-
-<section class="sec" id="filetypes">
-  <h2>File types</h2>
-  <p>Filter, export or delete records by the type of their files.</p>
-  <div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th>Type</th><th class="num">Files</th><th class="num">Records</th><th class="num">Size</th><th></th></tr></thead>
-    <tbody>{% for r in fts %}<tr><td><b>{{ r.filetype }}</b></td><td class="num">{{ r.n }}</td><td class="num">{{ r.works }}</td><td class="num">{{ human_size(r.size) }}</td>
-      <td><span class="inline"><a class="linkish" href="/?ft={{ r.filetype }}">Show</a><a class="linkish" href="/export/results.csv?ft={{ r.filetype }}">CSV</a><a class="linkish" href="/settings/catalog/bulk?ft={{ r.filetype }}&ftmode=primary">Delete records…</a></span></td></tr>{% endfor %}</tbody>
-  </table></div>
-</section>
-
-<section class="sec" id="unlinked">
-  <h2>Unlinked files · {{ unlinked|length }}</h2>
-  <p>Files in the library that belong to no record (new files found by a scan, or detached files).</p>
-  {% if unlinked %}
-  <form method="post" action="/settings/catalog/unlinked">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="tbl-wrap"><table class="tbl">
-      <thead><tr><th><input type="checkbox" data-checkall=".ul-cb" aria-label="Select all"></th><th>File</th><th>Type</th><th class="num">Size</th><th>Added</th></tr></thead>
-      <tbody>{% for f in unlinked %}<tr><td><input class="ul-cb" type="checkbox" name="file" value="{{ f.id }}" aria-label="Select"></td><td>{{ f.path }}</td><td>{{ f.filetype }}</td><td class="num">{{ human_size(f.size) }}</td><td class="faint">{{ (f.date_added or '')[:10] }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-    <div class="inline" style="margin-top:var(--s2)">
-      <button class="btn small" name="action" value="records">Create a record for each</button>
-      <span class="faint">or attach to record id</span><input name="work_id" type="number" style="width:110px" aria-label="Record id"><button class="btn small ghost" name="action" value="attach">Attach</button>
-      <button class="btn small danger" name="action" value="bin">Move to BIN</button>
-    </div>
-  </form>
-  {% else %}<p class="faint">None.</p>{% endif %}
-</section>
-
-<section class="sec" id="missing">
-  <h2>Missing files · {{ missing|length }}</h2>
-  <p>Catalogued files not found on disk at the last scan. Restore them from the BIN or another sync peer, then scan again; or remove their entries.</p>
-  {% if missing %}
-  <div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th>File</th><th>Record</th><th></th></tr></thead>
-    <tbody>{% for f in missing %}<tr><td>{{ f.path }}</td><td>{% if f.work_id %}<a href="/w/{{ f.work_id }}">{{ f.title }}</a>{% endif %}</td>
-      <td><form method="post" action="/settings/catalog/missing"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="file_id" value="{{ f.id }}">Remove entry</button></form></td></tr>{% endfor %}</tbody>
-  </table></div>
-  <form method="post" action="/settings/catalog/missing" data-confirm="Remove all missing file entries from the catalog?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small danger" style="margin-top:var(--s2)">Remove all missing entries</button></form>
-  {% else %}<p class="faint">None.</p>{% endif %}
-</section>
-
-<section class="sec" id="bin">
-  <h2>BIN · {{ bin.files }} files · {{ human_size(bin.size) }}</h2>
-  <p>Removed files wait in <code>{{ '_BIN' }}</code> inside the library, never catalogued, until you empty it. Emptying deletes them permanently and cannot be undone (other sync peers may keep their own archive copy).</p>
-  {% if bin.groups %}
-  <div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th>Folder</th><th class="num">Files</th><th class="num">Size</th></tr></thead>
-    <tbody>{% for g in bin.groups %}<tr><td><a href="/settings/bin/{{ g.name|urlencode }}">{{ g.name }}</a></td><td class="num">{{ g.files }}</td><td class="num">{{ human_size(g.size) }}</td></tr>{% endfor %}</tbody>
-  </table></div>
-  <form class="inline" method="post" action="/settings/bin/empty" style="margin-top:var(--s2)">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label for="conf" class="faint">Type EMPTY to delete everything in the BIN</label><input id="conf" name="confirm" type="text" autocomplete="off" style="width:120px">
-    <button class="btn small danger" type="submit">Empty BIN</button>
-  </form>
-  {% else %}<p class="faint">Empty.</p>{% endif %}
-</section>
-
-<section class="sec" id="options">
-  <h2>Options</h2>
-  <form class="form" method="post" action="/settings/catalog/options">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="field"><label for="st">Site title</label><input id="st" name="site_title" type="text" value="{{ site }}"></div>
-    <div class="field"><label for="sc">Titles in citations</label><select id="sc" name="cite_sentence_case">
-      <option value="1" {% if sentence == '1' %}selected{% endif %}>Sentence case (APA 7)</option>
-      <option value="0" {% if sentence != '1' %}selected{% endif %}>As stored in the catalog</option></select>
-      <small>Sentence case lowercases capitalised words; proper nouns may need a manual fix after copying.</small></div>
-    <div class="form-actions"><button class="btn small" type="submit">Save options</button></div>
   </form>
 </section>
 {% endblock %}

@@ -117,19 +117,21 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
   - The search box at the top does quick full-text search; **Advanced** opens field-by-field search with year and date-added ranges.
   - Quick search syntax: `"exact phrase"`, `-exclude`; the last word matches as a prefix.
 - **Records:**
-  - Read mode shows an APA 7 citation with a copy button, plus each file's path relative to the library root.
+  - View mode shows an APA 7 citation (click it to copy), plus each file's path relative to the library root.
   - Admins switch to **Edit** to change fields, themes and tags, rename files to the standard name, attach or detach files, send files to the BIN, or delete the record.
-- **Export:** *Export CSV* on any list exports exactly those results. Settings › Catalog offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
+- **Reading:** PDFs in the browser's viewer; EPUB, MOBI, AZW3 and FB2 in a reader with contents, text size, font, line spacing, one or two columns, page width, paged or scrolled layout, justification, tone (light, sepia, gray, dark, black) and brightness; CBZ/CBR comics page by page or as a scroll.
+- **Export:** *Export or delete…* above a filtered list exports exactly those results. Settings › Export offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
 - **Settings:**
-  - **Catalog:** scan the library for new, moved and missing files; turn unlinked files into records; generate covers; re-run theme assignment; rebuild the search index; bulk delete; review and empty the BIN.
-  - **Themes & tags:** create, edit, merge and delete.
-  - **Users:** add people, reset passwords, change roles, disable accounts, sign people out.
-  - **Diagnostics:** permission probes, tools, database integrity, and the error log.
-  - **Activity:** an audit trail of every change.
+  - Settings has its own side navigation, one task per page.
+  - **Catalog:** find and add records; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance jobs (scan, covers, themes, search index, CSV); the BIN.
+  - **Classification:** **author names** (finds the same person spelled in different ways and merges the spellings), themes and tags.
+  - **Users:** accounts, adding a user, failed sign-ins.
+  - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options.
+  - Making records from unlinked files renames those files to the standard name, *Author - Year - Title*, in the same folder (you can untick this).
 
 Readers can browse and read but cannot see hidden (personal) records. Admins can see everything and edit.
 
-New files dropped into the library appear after **Settings › Catalog › Scan library**, listed under *Unlinked files*. From there you can create records for them or attach them to existing records. Files moved outside the site are followed by name and size.
+New files dropped into the library appear after **Settings › Maintenance › Scan library**, listed under *Unlinked files*. From there you can create records for them or attach them to existing records. Files moved outside the site are followed by name and size.
 
 ---
 
@@ -161,7 +163,7 @@ Run these as `docker compose exec libcat python -m app.cli <command>`:
 | `reindex` | rebuild the full-text index |
 | `csv` | rewrite `data/csv/*.csv` |
 
-Logs: `docker compose logs -f libcat`. Warnings and errors are also shown in Settings › Diagnostics.
+Logs: `docker compose logs -f libcat`. Warnings and errors are also shown in Settings › Errors and messages.
 
 ---
 
@@ -172,7 +174,8 @@ Logs: `docker compose logs -f libcat`. Warnings and errors are also shown in Set
 | `LIBRARY_PATH` | — | host path of the library, mounted at `/library` |
 | `PUID` / `PGID` | 1000 | user the container runs as (see §3) |
 | `PORT` | 8181 | host port, bound to 127.0.0.1 only |
-| `SITE_TITLE` | LIBCAT | also editable in Settings › Catalog |
+| `SITE_TITLE` | LIBCAT | also editable in Settings › Options |
+| `MEM_LIMIT` | 512m | upper memory limit for the container |
 | `COOKIE_SECURE` | 1 | `0` only for plain-http local testing |
 | `SESSION_DAYS` | 30 | how long a sign-in lasts |
 

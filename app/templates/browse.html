@@ -70,7 +70,7 @@
       <b>{{ w.title }}</b>
       <span class="meta">
         <span>{{ authors_short(w) or '—' }}</span>
-        <span>{{ w.year or 'n.d.' }}{% if w.series_name %} · {{ w.series_name }}{% if w.series_index %} #{{ w.series_index }}{% endif %}{% endif %}</span>
+        <span>{{ w.year or 'n.d.' }}{% if w.series_name %} · {{ w.series_name }}{% if w.series_index %} #{{ w.series_index|string|trim('#') }}{% endif %}{% endif %}</span>
         <span class="pill">{{ w.primary_filetype or 'no file' }}{% if w.visibility == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</span>
       </span>
     </a></li>
@@ -83,7 +83,7 @@
       {% with cls='thumb' %}{% include '_cover.html' %}{% endwith %}
       <span>
         <b>{{ w.title }}{% if w.subtitle %}<span class="sub">: {{ w.subtitle }}</span>{% endif %}</b>
-        <span class="meta">{{ authors_short(w) or 'No author' }}<span class="sep">·</span>{{ w.year or 'n.d.' }}{% if w.publisher %}<span class="sep">·</span>{{ w.publisher }}{% elif w.container %}<span class="sep">·</span>{{ w.container }}{% endif %}{% if w.series_name %}<span class="sep">·</span>{{ w.series_name }}{% if w.series_index %} #{{ w.series_index }}{% endif %}{% endif %}</span>
+        <span class="meta">{{ authors_short(w) or 'No author' }}<span class="sep">·</span>{{ w.year or 'n.d.' }}{% if w.publisher %}<span class="sep">·</span>{{ w.publisher }}{% elif w.container %}<span class="sep">·</span>{{ w.container }}{% endif %}{% if w.series_name %}<span class="sep">·</span>{{ w.series_name }}{% if w.series_index %} #{{ w.series_index|string|trim('#') }}{% endif %}{% endif %}</span>
         {% set th = jl(w.themes) %}{% if th %}<span class="tags">{% for t in th %}<span>{{ theme_labels.get(t, t) }}</span>{% endfor %}</span>{% endif %}
       </span>
       <span class="right">

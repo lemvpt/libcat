@@ -7,7 +7,7 @@
   <div class="mode">
     {% if msg %}<span class="copied" role="status">{{ msg }}</span>{% endif %}
     <div class="seg" role="group" aria-label="Mode">
-      <a href="/w/{{ w.id }}" {% if not editing %}aria-current="true"{% endif %}>Read</a>
+      <a href="/w/{{ w.id }}" {% if not editing %}aria-current="true"{% endif %}>View</a>
       <a href="/w/{{ w.id }}?edit=1" {% if editing %}aria-current="true"{% endif %}>Edit</a>
     </div>
   </div>
@@ -36,7 +36,7 @@
   {% if not editing %}
     <section aria-labelledby="h-cite">
       <h2 class="label" id="h-cite">Reference</h2>
-      <div class="citation">
+      <div class="citation" data-click="button" title="Click to copy the reference (APA 7)">
         <p id="ref">{{ ref_html|safe }}</p>
         <button class="icon-btn copy-btn" type="button" data-copy-text="{{ ref_text }}" aria-label="Copy citation (APA 7)" title="Copy citation (APA 7)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7"/></svg></button>
       </div>
@@ -54,9 +54,11 @@
             <div class="info">{{ human_size(f.size) }}{% if f.pages %} · {{ f.pages }} pages{% endif %}{% if f.has_text == 0 and f.filetype == 'pdf' %} · scan{% endif %}{% if f.missing %} · <span class="missing">missing on disk</span>{% endif %}</div>
           </div>
           <div class="acts">
+            {% if not (primary and f.id == primary.id) %}
             {% if viewable.get(f.filetype) %}<a class="btn small ghost" href="/read/{{ f.id }}">Read</a>{% endif %}
             <a class="btn small ghost" href="/f/{{ f.id }}?dl=1">Download</a>
-            <button class="btn small ghost" type="button" data-copy-text="{{ f.path }}" title="Copy the location, relative to the library folder">Copy path</button>
+            {% endif %}
+            <button class="icon-btn copy-btn" type="button" data-copy-text="{{ f.path }}" aria-label="Copy file location" title="Copy the location, relative to the library folder"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7"/></svg></button>
           </div>
         </li>
         {% endfor %}
@@ -69,7 +71,7 @@
         {% if w.container %}<dt>In</dt><dd><a href="/?container={{ w.container|urlencode }}">{{ w.container }}</a></dd>{% endif %}
         {% if w.publisher %}<dt>Publisher</dt><dd><a href="/?publisher={{ w.publisher|urlencode }}">{{ w.publisher }}</a></dd>{% endif %}
         <dt>Published</dt><dd>{% if w.year %}<a href="/?year_from={{ w.year }}&year_to={{ w.year }}">{{ w.year }}</a>{% else %}n.d.{% endif %}{% if w.edition %} · {{ w.edition }} edition{% endif %}{% if w.volume %} · vol. {{ w.volume }}{% endif %}</dd>
-        {% if w.series_name %}<dt>Series</dt><dd><a href="/?series={{ w.series_id }}">{{ w.series_name }}</a>{% if w.series_index %} · #{{ w.series_index }}{% endif %}</dd>{% endif %}
+        {% if w.series_name %}<dt>Series</dt><dd><a href="/?series={{ w.series_id }}">{{ w.series_name }}</a>{% if w.series_index %} · #{{ w.series_index|string|trim('#') }}{% endif %}</dd>{% endif %}
         <dt>Form</dt><dd><a href="/?form={{ w.form }}">{{ w.form }}</a> · <a href="/?type={{ w.type }}">{{ w.type }}</a></dd>
         {% if w.area %}<dt>Area</dt><dd><a href="/?area={{ w.area }}">{{ w.area }} {{ areas.get(w.area, '') }}</a></dd>{% endif %}
         {% if w.language %}<dt>Language</dt><dd><a href="/?lang={{ w.language }}">{{ w.language }}</a></dd>{% endif %}
@@ -88,7 +90,7 @@
     <section aria-labelledby="h-series">
       <h2 class="label" id="h-series">{{ w.series_name }} · {{ siblings|length }}</h2>
       <nav class="series-list">
-        {% for s in siblings %}<a href="/w/{{ s.id }}" {% if s.id == w.id %}aria-current="page"{% endif %}><span class="n">{{ ('#' ~ s.series_index) if s.series_index else '' }}</span><span>{{ s.title }}</span><span class="faint">{{ s.year or '' }}</span></a>{% endfor %}
+        {% for s in siblings %}<a href="/w/{{ s.id }}" {% if s.id == w.id %}aria-current="page"{% endif %}><span class="n">{{ ('#' ~ s.series_index|string|trim('#')) if s.series_index else '' }}</span><span>{{ s.title }}</span><span class="faint">{{ s.year or '' }}</span></a>{% endfor %}
       </nav>
     </section>
     {% endif %}
@@ -146,7 +148,7 @@
         {% for f in files %}<tr>
           <td><input type="radio" name="primary" value="{{ f.id }}" {% if f.role == 'primary' %}checked{% endif %} aria-label="Make main file"></td>
           <td><select name="role_{{ f.id }}" aria-label="Role">{% for r in ('primary', 'alternative', 'part', 'ancillary') %}<option {% if r == f.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></td>
-          <td>{{ f.path }}</td></tr>{% endfor %}
+          <td class="wrap">{{ f.path }}</td></tr>{% endfor %}
         </tbody></table>
       </fieldset>
       {% endif %}
@@ -161,8 +163,8 @@
       <p class="muted" style="font-size:14px">Renaming follows the library convention, <i>Author - Year - Title</i>, in the same folder. Moving to the BIN puts the file in <code>{{ '_BIN' }}/deleted from website/</code>, where it can be restored until the BIN is emptied.</p>
       <table class="tbl"><thead><tr><th>File</th><th>Standard name</th><th></th></tr></thead><tbody>
       {% for f in files %}<tr>
-        <td>{{ f.path }}{% if f.missing %} <span class="bad">missing</span>{% endif %}</td>
-        <td>{% if std_names[f.id] != f.path %}{{ std_names[f.id] }}{% else %}<span class="ok">already standard</span>{% endif %}</td>
+        <td class="wrap">{{ f.path }}{% if f.missing %} <span class="bad">missing</span>{% endif %}</td>
+        <td class="wrap">{% if std_names[f.id] != f.path %}{{ std_names[f.id] }}{% else %}<span class="ok">already standard</span>{% endif %}</td>
         <td><span class="inline">
           {% if std_names[f.id] != f.path and not f.missing %}<form method="post" action="/w/{{ w.id }}/files"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}"><button class="btn small ghost" name="action" value="rename">Rename</button></form>{% endif %}
           <form method="post" action="/w/{{ w.id }}/files"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}"><button class="btn small ghost" name="action" value="detach">Detach</button></form>
@@ -177,6 +179,7 @@
         <label for="attach" class="faint">Attach a file by its path</label>
         <input id="attach" name="path" type="text" placeholder="02 Art/Some file.pdf" style="min-width:280px;flex:1">
         <select name="role" aria-label="Role"><option>alternative</option><option>primary</option><option>part</option><option>ancillary</option></select>
+        <label class="check"><input type="checkbox" name="rename" value="1" checked> Rename to the standard name</label>
         <button class="btn small ghost" type="submit">Attach</button>
       </form>
     </section>

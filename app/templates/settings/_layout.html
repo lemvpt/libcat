@@ -1,12 +1,24 @@
 {% extends 'base.html' %}
-{% block title %}Settings · {{ site }}{% endblock %}
+{% block title %}{{ self.heading() }} · Settings · {{ site }}{% endblock %}
+{% block bodyclass %}in-settings{% endblock %}
+{% block sidenav %}
+    <a class="home-link" href="/"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"/></svg>Home</a>
+    <nav class="set-nav" aria-label="Settings">
+      <h2 class="set-title">Settings</h2>
+      {% for group, items in menu %}
+      <div class="set-group">
+        {% if group %}<h3 class="nav-g">{{ group }}</h3>{% endif %}
+        <ul class="nav-list">
+          {% for key, label, href, n in items %}
+          <li><a href="{{ href }}" {% if section == key %}aria-current="page"{% endif %}><span>{{ label }}</span>{% if n %}<span class="n">{{ '{:,}'.format(n) }}</span>{% endif %}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </nav>
+{% endblock %}
 {% block content %}
-<header class="head"><h1>{% block heading %}{% endblock %}</h1></header>
-<nav class="tabs" aria-label="Settings sections">
-  {% for key, label in (('index', 'Overview'), ('catalog', 'Catalog'), ('themes', 'Themes'), ('tags', 'Tags'), ('users', 'Users'), ('diagnostics', 'Diagnostics'), ('activity', 'Activity')) %}
-  <a href="/settings{{ '' if key == 'index' else '/' ~ key }}" {% if section == key or (section in ('bulk', 'bin') and key == 'catalog') %}aria-current="page"{% endif %}>{{ label }}</a>
-  {% endfor %}
-</nav>
+<header class="head"><h1>{% block heading %}{% endblock %}</h1>{% block intro %}{% endblock %}</header>
 {% if msg %}<p class="msg" role="status">{{ msg }}</p>{% endif %}
 {% block body %}{% endblock %}
 {% endblock %}

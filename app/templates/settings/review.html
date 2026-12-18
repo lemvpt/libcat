@@ -1,0 +1,62 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Review queue{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>{{ '{:,}'.format(total) }} records are marked for review. Correct the fields in place, tick the records (editing a field ticks its row), then save. Saving marks them as reviewed.</p>
+  <form class="inline" method="get" action="/settings/review" role="search">
+    <label class="sr-only" for="rq">Filter</label><input id="rq" name="q" type="search" value="{{ q }}" placeholder="Filter by title, author or file" style="min-width:min(300px,100%)">
+    <button class="btn small ghost" type="submit">Filter</button>{% if q %}<a class="linkish" href="/settings/review">Clear</a>{% endif %}
+  </form>
+  {% if rows %}
+  <form method="post" action="/settings/review" class="review" id="review">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="q" value="{{ q }}">
+    <div class="tbl-wrap"><table class="tbl rv">
+      <thead><tr><th><input type="checkbox" data-checkall=".rv-cb" aria-label="Select all on this page"></th><th>Title</th><th>Authors <small>; between names</small></th><th>Year</th><th>Type</th><th>Form</th></tr></thead>
+      <tbody>
+      {% for w in rows %}
+      <tr data-row>
+        <td><input class="rv-cb" type="checkbox" name="w" value="{{ w.id }}" aria-label="Select {{ w.title }}"></td>
+        <td class="rv-title"><input name="title_{{ w.id }}" type="text" value="{{ w.title }}" aria-label="Title">
+          <span class="rv-file"><a href="/w/{{ w.id }}?edit=1" title="Open the record">no. {{ w.id }}</a>{% if w.fpath %} · {% if viewable.get(w.ftype) %}<a href="/read/{{ w.fid }}" target="_blank" rel="noopener">{{ w.fpath }}</a>{% else %}{{ w.fpath }}{% endif %}{% else %} · no file{% endif %}{% if w.notes %} · {{ w.notes[:80] }}{% endif %}</span></td>
+        <td><input name="authors_{{ w.id }}" type="text" value="{{ jl(w.authors)|join('; ') }}" aria-label="Authors" placeholder="Family, Given; …"></td>
+        <td><input name="year_{{ w.id }}" type="number" min="0" max="2100" value="{{ w.year or '' }}" aria-label="Year" class="rv-year"></td>
+        <td><select name="type_{{ w.id }}" aria-label="Type">{% for t in types %}<option {% if t == w.type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+        <td><select name="form_{{ w.id }}" aria-label="Form"><option value="non-fiction" {% if w.form != 'fiction' %}selected{% endif %}>non-fiction</option><option value="fiction" {% if w.form == 'fiction' %}selected{% endif %}>fiction</option></select></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+
+    <div class="actbar">
+      <label class="check"><input type="checkbox" name="rename" value="1" checked> Also rename their files to the standard name</label>
+      <div class="inline">
+        <button class="btn small" name="action" value="save">Save and mark reviewed</button>
+        <button class="btn small ghost" name="action" value="ok">Mark reviewed, no changes</button>
+      </div>
+      <details class="new-d">
+        <summary>More actions for the ticked records</summary>
+        <div class="inline">
+          <select name="set_type" aria-label="Set type"><option value="">Set type…</option>{% for t in types %}<option>{{ t }}</option>{% endfor %}</select>
+          <select name="set_form" aria-label="Set form"><option value="">Set form…</option><option value="non-fiction">non-fiction</option><option value="fiction">fiction</option></select>
+          <select name="add_theme" aria-label="Add theme"><option value="">Add theme…</option>{% for t in all_themes %}<option value="{{ t.id }}">{{ t.label }}{% if t.form == 'fiction' %} (genre){% endif %}</option>{% endfor %}</select>
+          <input name="add_tag" type="text" placeholder="Add tag…" aria-label="Add tag" style="width:150px">
+          <select name="set_vis" aria-label="Visibility"><option value="">Visibility…</option><option value="public">Public</option><option value="hidden">Hidden</option></select>
+          <button class="btn small ghost" name="action" value="apply">Apply</button>
+        </div>
+        <div class="inline" style="margin-top:var(--s2)">
+          <label class="check"><input type="checkbox" name="with_files" value="1"> with their files (to the BIN)</label>
+          <button class="btn small danger" name="action" value="delete" data-confirm-btn="Delete the ticked records?">Delete records</button>
+        </div>
+      </details>
+    </div>
+  </form>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    {% if pg > 1 %}<a class="step" href="?page={{ pg - 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">← Previous</a>{% else %}<span></span>{% endif %}
+    <span class="nums"><span class="gap">{{ pg }} / {{ pages }}</span></span>
+    {% if pg < pages %}<a class="step next" href="?page={{ pg + 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">Next →</a>{% else %}<span></span>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}<p class="faint">{{ 'Nothing matches.' if q else 'Nothing to review.' }}</p>{% endif %}
+</section>
+{% endblock %}

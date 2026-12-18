@@ -1,0 +1,10 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Failed sign-ins{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>The last 100 failed attempts. After 5 failures in 15 minutes a username is blocked from that address for the rest of the window.</p>
+  {% if fails %}<div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Username tried</th><th>IP</th></tr></thead>
+    <tbody>{% for f in fails %}<tr><td class="faint nw">{{ f.at[:16]|replace('T', ' ') }}</td><td>{{ f.username }}</td><td class="faint nw">{{ f.ip }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="faint">None.</p>{% endif %}
+</section>
+{% endblock %}

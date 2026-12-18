@@ -1,0 +1,15 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Options{% endblock %}
+{% block body %}
+<section class="sec">
+  <form class="form" method="post" action="/settings/catalog/options">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="st">Site title</label><input id="st" name="site_title" type="text" value="{{ site }}"></div>
+    <div class="field"><label for="sc">Titles in citations</label><select id="sc" name="cite_sentence_case">
+      <option value="1" {% if sentence == '1' %}selected{% endif %}>Sentence case (APA 7)</option>
+      <option value="0" {% if sentence != '1' %}selected{% endif %}>As stored in the catalog</option></select>
+      <small>Sentence case lowercases capitalised words; proper nouns may need a manual fix after copying.</small></div>
+    <div class="form-actions"><button class="btn small" type="submit">Save options</button></div>
+  </form>
+</section>
+{% endblock %}

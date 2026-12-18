@@ -3,7 +3,7 @@ import json, os, platform, re, shutil, sqlite3, subprocess, sys
 from urllib.parse import quote
 from fastapi import Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from . import auth, config, db, files, jobs, search
+from . import auth, config, db, files, jobs, search, tools
 from .db import jl
 
 
@@ -13,10 +13,45 @@ def back(url, msg):
 
 def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
-    def page(request, name, **kw):
+    def counts():
+        con = db.get()
+        return dict(
+            review=con.execute('SELECT count(*) FROM works WHERE needs_review=1').fetchone()[0],
+            unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
+            missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
+            authors=len(tools.author_groups(con)),
+            errors=con.execute("SELECT count(*) FROM app_log WHERE level IN ('ERROR','CRITICAL') AND at > datetime('now','-7 days')").fetchone()[0])
+
+    def menu(c):
+        """The settings navigation: (group label, [(section, label, href, count)])."""
+        return [
+            (None, [('index', 'Overview', '/settings', None)]),
+            ('Catalog', [('catalog', 'Find and add', '/settings/catalog', None),
+                         ('review', 'Review queue', '/settings/review', c['review']),
+                         ('unlinked', 'Unlinked files', '/settings/unlinked', c['unlinked']),
+                         ('missing', 'Missing files', '/settings/missing', c['missing']),
+                         ('filetypes', 'File types', '/settings/filetypes', None),
+                         ('export', 'Export', '/settings/export', None),
+                         ('maintenance', 'Maintenance', '/settings/maintenance', None),
+                         ('bin', 'BIN', '/settings/bin', None)]),
+            ('Classification', [('authors', 'Author names', '/settings/authors', c['authors']),
+                                ('themes', 'Themes', '/settings/themes', None),
+                                ('tags', 'Tags', '/settings/tags', None)]),
+            ('Users', [('users', 'Accounts', '/settings/users', None),
+                       ('users-new', 'Add a user', '/settings/users/new', None),
+                       ('signins', 'Failed sign-ins', '/settings/users/signins', None)]),
+            ('System', [('diagnostics', 'Diagnostics', '/settings/diagnostics', None),
+                        ('log', 'Errors and messages', '/settings/log', c['errors']),
+                        ('activity', 'Activity', '/settings/activity', None),
+                        ('options', 'Options', '/settings/options', None)]),
+        ]
+
+    def page(request, name, section=None, **kw):
         need_admin(request)
+        c = counts()
         return tpl.TemplateResponse(request, f'settings/{name}.html',
-                                    ctx(request, section=name, msg=request.query_params.get('msg'), jobs=jobs.STATE, **kw))
+                                    ctx(request, section=section or name, menu=menu(c), scount=c,
+                                        msg=request.query_params.get('msg'), jobs=jobs.STATE, **kw))
 
     # ------------------------------------------------------------ overview
     @app.get('/settings', response_class=HTMLResponse)
@@ -25,28 +60,48 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         stats = dict(
             works=con.execute('SELECT count(*) FROM works').fetchone()[0],
             hidden=con.execute("SELECT count(*) FROM works WHERE visibility='hidden'").fetchone()[0],
-            review=con.execute('SELECT count(*) FROM works WHERE needs_review=1').fetchone()[0],
             files=con.execute('SELECT count(*) FROM files').fetchone()[0],
-            unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
-            missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
-            users=con.execute('SELECT count(*) FROM users').fetchone()[0],
-            errors=con.execute("SELECT count(*) FROM app_log WHERE level IN ('ERROR','CRITICAL') AND at > datetime('now','-7 days')").fetchone()[0],
-        )
+            users=con.execute('SELECT count(*) FROM users').fetchone()[0])
         return page(request, 'index', stats=stats)
 
     # ------------------------------------------------------------ catalog
     @app.get('/settings/catalog', response_class=HTMLResponse)
     def s_catalog(request: Request):
-        con = db.get()
-        unlinked = con.execute('''SELECT * FROM files WHERE id NOT IN (SELECT file_id FROM work_files)
-                                  ORDER BY date_added DESC LIMIT 300''').fetchall()
-        missing = con.execute('''SELECT f.*, wf.work_id, w.title FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id
-                                 LEFT JOIN works w ON w.id=wf.work_id WHERE f.missing=1 ORDER BY f.path LIMIT 300''').fetchall()
-        fts = con.execute('''SELECT f.filetype, count(*) n, sum(f.size) size, count(DISTINCT wf.work_id) works
-                             FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id GROUP BY f.filetype ORDER BY n DESC''').fetchall()
-        last = json.loads(db.setting('last_scan') or 'null')
-        return page(request, 'catalog', unlinked=unlinked, missing=missing, fts=fts, last_scan=last, bin=jobs.bin_summary(),
-                    types=config.TYPES, sentence=db.setting('cite_sentence_case', '1'))
+        return page(request, 'catalog', types=config.TYPES)
+
+    @app.get('/settings/unlinked', response_class=HTMLResponse)
+    def s_unlinked_page(request: Request):
+        unlinked = db.get().execute('''SELECT * FROM files WHERE id NOT IN (SELECT file_id FROM work_files)
+                                       ORDER BY date_added DESC LIMIT 300''').fetchall()
+        return page(request, 'unlinked', unlinked=unlinked)
+
+    @app.get('/settings/missing', response_class=HTMLResponse)
+    def s_missing_page(request: Request):
+        missing = db.get().execute('''SELECT f.*, wf.work_id, w.title FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id
+                                      LEFT JOIN works w ON w.id=wf.work_id WHERE f.missing=1 ORDER BY f.path LIMIT 300''').fetchall()
+        return page(request, 'missing', missing=missing)
+
+    @app.get('/settings/filetypes', response_class=HTMLResponse)
+    def s_filetypes(request: Request):
+        fts = db.get().execute('''SELECT f.filetype, count(*) n, sum(f.size) size, count(DISTINCT wf.work_id) works
+                                   FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id GROUP BY f.filetype ORDER BY n DESC''').fetchall()
+        return page(request, 'filetypes', fts=fts)
+
+    @app.get('/settings/export', response_class=HTMLResponse)
+    def s_export(request: Request):
+        return page(request, 'export')
+
+    @app.get('/settings/maintenance', response_class=HTMLResponse)
+    def s_maintenance(request: Request):
+        return page(request, 'maintenance', last_scan=json.loads(db.setting('last_scan') or 'null'))
+
+    @app.get('/settings/bin', response_class=HTMLResponse)
+    def s_bin(request: Request):
+        return page(request, 'binhome', section='bin', bin=jobs.bin_summary())
+
+    @app.get('/settings/options', response_class=HTMLResponse)
+    def s_options_page(request: Request):
+        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'))
 
     @app.post('/settings/catalog/job')
     def s_job(request: Request, job: str = Form('')):
@@ -57,11 +112,11 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             n = jobs.clear_failed_covers()
             job = 'covers'
         if job not in fns:
-            return back('/settings/catalog', 'Unknown job')
+            return back('/settings/maintenance', 'Unknown job')
         started = jobs.start(job, fns[job])
         audit(request, 'job', job, '')
         bust_nav()
-        return back('/settings/catalog', f'{job}: started' if started else f'{job}: already running')
+        return back('/settings/maintenance', f'{job}: started' if started else f'{job}: already running')
 
     @app.get('/settings/jobs.json')
     def s_jobs(request: Request):
@@ -85,7 +140,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                     c.execute('UPDATE works SET needs_review=1 WHERE id=? AND NOT EXISTS (SELECT 1 FROM work_files WHERE work_id=?)', (wid, wid))
         audit(request, 'forget-missing', 'files', f'{len(ids)} entries')
         bust_nav()
-        return back('/settings/catalog', f'{len(ids)} missing file entries removed from the catalog (records without files are marked for review)')
+        return back('/settings/missing', f'{len(ids)} missing file entries removed from the catalog (records without files are marked for review)')
 
     @app.post('/settings/catalog/unlinked')
     async def s_unlinked(request: Request):
@@ -94,8 +149,10 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         f = await request.form()
         ids = [search.to_int(x) for x in f.getlist('file') if search.to_int(x)]
         action = f.get('action')
+        rename = bool(f.get('rename'))
         con = db.get()
-        n = 0
+        n = renamed = 0
+        problems = []
         if action == 'records':
             for fid in ids:
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
@@ -104,25 +161,40 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                 stem = os.path.splitext(fr['name'])[0]
                 m = re.match(r'^(?P<a>[^-]+?) - (?P<y>\d{4}|n\.d\.) - (?P<t>.+)$', stem)
                 title, authors, year = (m.group('t'), [m.group('a').strip()], search.to_int(m.group('y'))) if m else (stem, [], None)
+                eds = 0
+                if m and ' et al.' not in authors[0]:     # 'Doe & Roe' -> two authors, '(Ed.)' -> editors
+                    ed = re.search(r'\s*\((Eds?)\.\)$', authors[0]); eds = 1 if ed else 0
+                    authors = [a.strip() for a in re.split(r' & ', authors[0][:ed.start()] if ed else authors[0]) if a.strip()]
                 with db.tx() as c:
-                    wid = c.execute('''INSERT INTO works(citekey,type,title,authors,year,form,visibility,needs_review,date_added,updated_at,notes)
-                        VALUES (?,?,?,?,?,?,?,1,?,?,?)''', (f'new{fid}', 'other', title, json.dumps(authors, ensure_ascii=False), year,
+                    wid = c.execute('''INSERT INTO works(citekey,type,title,authors,editors_only,year,form,visibility,needs_review,date_added,updated_at,notes)
+                        VALUES (?,?,?,?,?,?,?,?,1,?,?,?)''', (f'new{fid}', 'other', title, json.dumps(authors, ensure_ascii=False), eds, year,
                         'non-fiction', 'public', fr['date_added'] or auth.now(), auth.now(), 'created from an unlinked file')).lastrowid
                     c.execute("INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,'primary')", (wid, fid))
                     db.refresh_work_derived(c, wid); db.reindex(c, wid)
                 n += 1
+                if rename and not m:      # names already in the convention keep their (possibly fuller) author part
+                    done, bad = tools.rename_to_standard(wid, {fid})
+                    renamed += len(done); problems += bad
+                    for x, y in done:
+                        audit(request, 'rename-file', f'work:{wid}', {'from': x, 'to': y})
             audit(request, 'records-from-files', 'files', f'{n} records')
-            msg = f'{n} records created and marked for review'
+            msg = f'{n} records created and marked for review' + (f', {renamed} files renamed to the standard name' if rename else '')
         elif action == 'attach':
             wid = search.to_int(f.get('work_id'))
             if not wid or not con.execute('SELECT 1 FROM works WHERE id=?', (wid,)).fetchone():
-                return back('/settings/catalog', 'Give the id of an existing record (the number in its address /w/…)')
+                return back('/settings/unlinked', 'Give the id of an existing record (the number in its address /w/…)')
             with db.tx() as c:
                 for fid in ids:
                     c.execute("INSERT OR IGNORE INTO work_files(work_id,file_id,role) VALUES (?,?,'alternative')", (wid, fid)); n += 1
                 db.refresh_work_derived(c, wid); db.reindex(c, wid)
             audit(request, 'attach-files', f'work:{wid}', f'{n} files')
             msg = f'{n} files attached to record {wid}'
+            if rename:
+                done, problems = tools.rename_to_standard(wid, set(ids))
+                renamed = len(done)
+                for x, y in done:
+                    audit(request, 'rename-file', f'work:{wid}', {'from': x, 'to': y})
+                msg += f', {renamed} renamed to the standard name'
         elif action == 'bin':
             for fid in ids:
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
@@ -139,8 +211,10 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             msg = f'{n} files moved to the BIN'
         else:
             msg = 'Nothing selected'
+        if problems:
+            msg += ' · not renamed: ' + '; '.join(problems[:5])
         bust_nav()
-        return back('/settings/catalog', msg)
+        return back('/settings/unlinked', msg)
 
     @app.get('/settings/catalog/bulk', response_class=HTMLResponse)
     def s_bulk_preview(request: Request):
@@ -158,29 +232,29 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         f = await request.form()
         ids = [search.to_int(x) for x in (f.get('ids') or '').split(',') if search.to_int(x)]
         if (f.get('confirm') or '').strip().upper() != 'DELETE':
-            return back('/settings/catalog', 'Bulk delete cancelled: type DELETE to confirm')
+            return back('/settings/review' if f.get('from') == 'review' else '/', 'Bulk delete cancelled: type DELETE to confirm')
         moved = jobs.delete_works(ids, with_files=bool(f.get('with_files')), user=request.state.user['username'])
         audit(request, 'bulk-delete', 'works', {'ids': ids[:500], 'count': len(ids), 'files_to_bin': moved})
         bust_nav()
-        return back('/settings/catalog', f'{len(ids)} records deleted, {moved} files moved to the BIN')
+        return back('/', f'{len(ids)} records deleted, {moved} files moved to the BIN')
 
     @app.get('/settings/bin/{group}', response_class=HTMLResponse)
     def s_bin_group(request: Request, group: str):
         need_admin(request)
         if '/' in group or group.startswith('.'):
-            return back('/settings/catalog', 'Invalid folder')
+            return back('/settings/bin', 'Invalid folder')
         return page(request, 'bin', group=group, items=jobs.bin_list(group))
 
     @app.post('/settings/bin/empty')
     def s_bin_empty(request: Request, group: str = Form(''), confirm: str = Form('')):
         need_admin(request)
         if confirm.strip().upper() != 'EMPTY':
-            return back('/settings/catalog', 'Not emptied: type EMPTY to confirm')
+            return back('/settings/bin', 'Not emptied: type EMPTY to confirm')
         if group and ('/' in group or group.startswith('.')):
-            return back('/settings/catalog', 'Invalid folder')
+            return back('/settings/bin', 'Invalid folder')
         n = jobs.empty_bin(group or None)
         audit(request, 'empty-bin', group or 'all', f'{n} files permanently deleted')
-        return back('/settings/catalog', f'{n} files permanently deleted from the BIN')
+        return back('/settings/bin', f'{n} files permanently deleted from the BIN')
 
     @app.post('/settings/catalog/options')
     def s_options(request: Request, site_title: str = Form(''), cite_sentence_case: str = Form('0')):
@@ -189,7 +263,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             db.set_setting('site_title', site_title.strip()[:60])
         db.set_setting('cite_sentence_case', '1' if cite_sentence_case == '1' else '0')
         audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case})
-        return back('/settings/catalog', 'Options saved')
+        return back('/settings/options', 'Options saved')
 
     # ------------------------------------------------------------ themes and tags
     @app.get('/settings/themes', response_class=HTMLResponse)
@@ -282,8 +356,16 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         con = db.get()
         users = con.execute('''SELECT u.*, (SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?) sessions
                                FROM users u ORDER BY u.username COLLATE NOCASE''', (auth.now(),)).fetchall()
-        fails = con.execute("SELECT username, ip, at FROM login_attempts WHERE ok=0 ORDER BY id DESC LIMIT 30").fetchall()
-        return page(request, 'users', users=users, fails=fails)
+        return page(request, 'users', users=users)
+
+    @app.get('/settings/users/new', response_class=HTMLResponse)
+    def s_users_new(request: Request):
+        return page(request, 'users_new', section='users-new')
+
+    @app.get('/settings/users/signins', response_class=HTMLResponse)
+    def s_signins(request: Request):
+        fails = db.get().execute("SELECT username, ip, at FROM login_attempts WHERE ok=0 ORDER BY id DESC LIMIT 100").fetchall()
+        return page(request, 'signins', fails=fails)
 
     @app.post('/settings/users')
     async def s_users_post(request: Request):
@@ -324,7 +406,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         except (ValueError, sqlite3.IntegrityError) as e:
             msg = f'Failed: {e}'
         audit(request, f'user-{action}', f'user:{uid or g("username")}', g('role'))
-        return back('/settings/users', msg)
+        return back('/settings/users/new' if action == 'add' and msg.startswith('Failed') else '/settings/users', msg)
 
     # ------------------------------------------------------------ diagnostics
     @app.get('/settings/diagnostics', response_class=HTMLResponse)
@@ -372,10 +454,14 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                     db_size=os.path.getsize(config.DB_PATH) if config.DB_PATH.exists() else 0,
                     covers=len(list(config.COVERS_DIR.glob('*.webp'))), disk_free=du.free, disk_total=du.total,
                     uid=os.getuid() if hasattr(os, 'getuid') else '', gid=os.getgid() if hasattr(os, 'getgid') else '')
+        return page(request, 'diagnostics', checks=checks, info=info)
+
+    @app.get('/settings/log', response_class=HTMLResponse)
+    def s_log(request: Request):
         level = request.query_params.get('level', 'WARNING')
         levels = {'ERROR': ('ERROR', 'CRITICAL'), 'WARNING': ('WARNING', 'ERROR', 'CRITICAL'), 'ALL': ('INFO', 'WARNING', 'ERROR', 'CRITICAL')}[level if level in ('ERROR', 'WARNING', 'ALL') else 'WARNING']
-        logs = con.execute(f"SELECT * FROM app_log WHERE level IN ({','.join('?' * len(levels))}) ORDER BY id DESC LIMIT 200", levels).fetchall()
-        return page(request, 'diagnostics', checks=checks, info=info, logs=logs, level=level)
+        logs = db.get().execute(f"SELECT * FROM app_log WHERE level IN ({','.join('?' * len(levels))}) ORDER BY id DESC LIMIT 200", levels).fetchall()
+        return page(request, 'log', logs=logs, level=level)
 
     @app.post('/settings/diagnostics/clear')
     def s_diag_clear(request: Request):
@@ -383,7 +469,142 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         with db.tx() as c:
             c.execute('DELETE FROM app_log')
         audit(request, 'clear-log', 'app_log', '')
-        return back('/settings/diagnostics', 'Log cleared')
+        return back('/settings/log', 'Log cleared')
+
+    # ------------------------------------------------------------ review queue (batch)
+    REVIEW_PER = 40
+
+    @app.get('/settings/review', response_class=HTMLResponse)
+    def s_review(request: Request):
+        con = db.get()
+        pg = max(1, search.to_int(request.query_params.get('page')) or 1)
+        q = (request.query_params.get('q') or '').strip()
+        where, args = 'w.needs_review=1', []
+        if q:
+            where += ' AND (w.title LIKE ? OR w.authors LIKE ? OR f.path LIKE ?)'; args += [f'%{q}%'] * 3
+        total = con.execute(f"""SELECT count(*) FROM works w LEFT JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary'
+            LEFT JOIN files f ON f.id=wf.file_id WHERE {where}""", args).fetchone()[0]
+        rows = con.execute(f"""SELECT w.*, f.id fid, f.path fpath, f.filetype ftype FROM works w
+            LEFT JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary' LEFT JOIN files f ON f.id=wf.file_id
+            WHERE {where} ORDER BY w.date_added DESC, w.id DESC LIMIT {REVIEW_PER} OFFSET {(pg - 1) * REVIEW_PER}""", args).fetchall()
+        themes = con.execute('SELECT id, label, form FROM themes ORDER BY form DESC, label').fetchall()
+        return page(request, 'review', rows=rows, total=total, pg=pg, pages=(total + REVIEW_PER - 1) // REVIEW_PER, q=q,
+                    types=config.TYPES, all_themes=themes)
+
+    @app.post('/settings/review')
+    async def s_review_post(request: Request):
+        need_admin(request)
+        f = await request.form()
+        g = lambda k: (f.get(k) or '').strip()
+        ids = [search.to_int(x) for x in f.getlist('w') if search.to_int(x)]
+        action = g('action')
+        back_url = '/settings/review' + (f"?q={quote(g('q'))}" if g('q') else '')
+        if not ids:
+            return back(back_url, 'Nothing selected: tick the records first')
+        con = db.get()
+        renamed, problems, n = 0, [], 0
+        if action == 'delete':
+            moved = jobs.delete_works(ids, with_files=bool(f.get('with_files')), user=request.state.user['username'])
+            audit(request, 'bulk-delete', 'works', {'ids': ids, 'count': len(ids), 'files_to_bin': moved, 'from': 'review'})
+            bust_nav()
+            return back(back_url, f'{len(ids)} records deleted' + (f', {moved} files moved to the BIN' if moved else ''))
+        for wid in ids:
+            w = con.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone()
+            if not w:
+                continue
+            before = dict(w)
+            sets = {}
+            if action == 'save':
+                if f'title_{wid}' in f:
+                    sets['title'] = g(f'title_{wid}') or w['title']
+                    authors = [a.strip() for a in re.split(r'\s*;\s*|\n', g(f'authors_{wid}')) if a.strip()]
+                    sets['authors'] = json.dumps(authors, ensure_ascii=False)
+                    sets['year'] = search.to_int(g(f'year_{wid}'))
+                    if g(f'type_{wid}') in config.TYPES:
+                        sets['type'] = g(f'type_{wid}')
+                    if g(f'form_{wid}') in config.FORMS:
+                        sets['form'] = g(f'form_{wid}')
+                sets['needs_review'] = 0
+            elif action == 'ok':
+                sets['needs_review'] = 0
+            elif action == 'apply':
+                if g('set_type') in config.TYPES:
+                    sets['type'] = g('set_type')
+                if g('set_form') in config.FORMS:
+                    sets['form'] = g('set_form')
+                if g('set_vis') in ('public', 'hidden'):
+                    sets['visibility'] = g('set_vis')
+            with db.tx() as c:
+                if sets:
+                    sets['updated_at'] = auth.now()
+                    c.execute(f"UPDATE works SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), wid))
+                if action == 'apply' and g('add_theme'):
+                    c.execute("INSERT OR IGNORE INTO work_themes(work_id,theme_id,score,source) VALUES (?,?,9,'manual')", (wid, g('add_theme')))
+                if action == 'apply' and g('add_tag'):
+                    c.execute('INSERT OR IGNORE INTO tags(name) VALUES (?)', (g('add_tag')[:80],))
+                    tid = c.execute('SELECT id FROM tags WHERE name=?', (g('add_tag')[:80],)).fetchone()[0]
+                    c.execute('INSERT OR IGNORE INTO work_tags(work_id,tag_id) VALUES (?,?)', (wid, tid))
+                db.refresh_work_derived(c, wid); db.reindex(c, wid)
+            after = dict(con.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone())
+            changed = {k: [before.get(k), after.get(k)] for k in after if before.get(k) != after.get(k) and k not in ('updated_at',)}
+            audit(request, 'review-' + action, f'work:{wid}', changed)
+            n += 1
+            if action in ('save', 'ok') and f.get('rename'):
+                done, bad = tools.rename_to_standard(wid)
+                renamed += len(done); problems += bad
+                for x, y in done:
+                    audit(request, 'rename-file', f'work:{wid}', {'from': x, 'to': y})
+        tools.forget_cache(); bust_nav()
+        msg = {'save': f'{n} records saved and marked as reviewed', 'ok': f'{n} records marked as reviewed',
+               'apply': f'Changes applied to {n} records'}.get(action, 'Nothing done')
+        if renamed:
+            msg += f', {renamed} files renamed'
+        if problems:
+            msg += ' · not renamed: ' + '; '.join(problems[:5])
+        return back(back_url, msg)
+
+    # ------------------------------------------------------------ author name variants
+    @app.get('/settings/authors', response_class=HTMLResponse)
+    def s_authors(request: Request):
+        groups = tools.author_groups(db.get(), use_cache=False)
+        q = tools.fold(request.query_params.get('q') or '')
+        shown = [g for g in groups if not q or any(q in tools.fold(n) for n, _ in g['names'])]
+        ignored = len(jl(db.setting('author_ignore', '[]')))
+        return page(request, 'authors', groups=shown[:150], total=len(groups), nshown=len(shown), ignored=ignored,
+                    q=request.query_params.get('q') or '')
+
+    @app.post('/settings/authors')
+    async def s_authors_post(request: Request):
+        need_admin(request)
+        f = await request.form()
+        action = f.get('action')
+        variants = [v for v in f.getlist('variant') if v.strip()]
+        if action == 'unignore':
+            db.set_setting('author_ignore', '[]'); tools.forget_cache()
+            return back('/settings/authors', 'Dismissed suggestions are shown again')
+        if len(variants) < 2:
+            return back('/settings/authors', 'Nothing to merge')
+        if action == 'ignore':
+            ig = jl(db.setting('author_ignore', '[]'))
+            ig.append(tools.group_key(variants))
+            db.set_setting('author_ignore', json.dumps(sorted(set(ig)), ensure_ascii=False)); tools.forget_cache()
+            audit(request, 'authors-ignore', 'authors', variants)
+            return back('/settings/authors', 'Suggestion dismissed: these names stay separate')
+        canonical = (f.get('custom') or '').strip() or (f.get('canonical') or '').strip()
+        if not canonical:
+            return back('/settings/authors', 'Choose the spelling to keep')
+        wids = tools.merge_authors(variants, canonical)
+        audit(request, 'authors-merge', 'authors', {'variants': variants, 'into': canonical, 'works': wids[:200]})
+        renamed = 0
+        if f.get('rename'):
+            for wid in wids:
+                done, _ = tools.rename_to_standard(wid)
+                renamed += len(done)
+                for x, y in done:
+                    audit(request, 'rename-file', f'work:{wid}', {'from': x, 'to': y})
+        bust_nav()
+        return back('/settings/authors', f'{len(variants)} spellings merged into “{canonical}” in {len(wids)} records'
+                    + (f', {renamed} files renamed' if renamed else ''))
 
     # ------------------------------------------------------------ activity
     @app.get('/settings/activity', response_class=HTMLResponse)

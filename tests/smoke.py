@@ -50,7 +50,7 @@ for path in ['/?view=gallery', '/?view=list', '/?q=avatar', '/?q=merleau-ponty',
              '/?author=turkle&sort=year', '/?year_from=1990&year_to=2000&sort=added&dir=asc', '/?added_from=2015-01-01&added_to=2016-12-31',
              '/?folder=11%20Comics/Transmetropolitan', '/?series=1', '/?q=%22unbalanced', '/?q=*', '/?q=a:b(c)',
              '/search', '/authors', '/themes', '/tags', '/series', '/folders', '/folders?path=02%20Art', '/folders?path=90%20Personal',
-             '/account', '/settings', '/settings/catalog', '/settings/themes', '/settings/themes?edit=scifi', '/settings/tags', '/settings/users',
+             '/account', '/settings', '/settings/catalog', '/settings/review', '/settings/review?q=a&page=2', '/settings/authors', '/settings/authors?q=bail', '/settings/unlinked', '/settings/missing', '/settings/filetypes', '/settings/export', '/settings/maintenance', '/settings/bin', '/settings/options', '/settings/users/new', '/settings/users/signins', '/settings/log', '/settings/log?level=ALL', '/favicon.ico', '/settings/themes', '/settings/themes?edit=scifi', '/settings/tags', '/settings/users',
              '/settings/diagnostics', '/settings/diagnostics?level=ALL', '/settings/activity', '/settings/catalog/bulk?ft=djvu',
              '/settings/bin/redundant%20copies', '/export/works.csv', '/export/files.csv', '/export/results.csv?ft=epub',
              '/settings/jobs.json']:

@@ -1,0 +1,13 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Errors and messages{% endblock %}
+{% block body %}
+<section class="sec">
+  <div class="head-row"><p class="muted">Warnings and errors from the app, newest first (last 200).</p>
+    <span class="inline"><span class="seg">{% for l in ('ERROR', 'WARNING', 'ALL') %}<a href="?level={{ l }}" {% if level == l %}aria-current="true"{% endif %}>{{ l|capitalize }}</a>{% endfor %}</span>
+      <form method="post" action="/settings/diagnostics/clear" data-confirm="Clear the log?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost">Clear</button></form></span></div>
+  {% if logs %}
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Level</th><th>Message</th></tr></thead>
+    <tbody>{% for l in logs %}<tr><td class="faint nw">{{ l.at[:19]|replace('T', ' ') }}</td><td class="lvl {{ 'bad' if l.level in ('ERROR', 'CRITICAL') else 'warnc' if l.level == 'WARNING' else 'faint' }}">{{ l.level }}</td><td class="wrap"><pre class="logline">{{ l.message }}</pre></td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="faint">Nothing logged.</p>{% endif %}
+</section>
+{% endblock %}

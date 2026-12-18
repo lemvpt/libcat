@@ -1,0 +1,9 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Export{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>CSV files (UTF-8, comma separated) open in any spreadsheet. An up-to-date copy of both is also kept in the data folder (<code>data/csv/</code>) after every change.</p>
+  <span class="inline"><a class="btn small ghost" href="/export/works.csv">All records · works.csv</a><a class="btn small ghost" href="/export/files.csv">All files · files.csv</a></span>
+  <p>To export part of the catalog, filter the library and choose <b>Export or delete…</b> above the list, or use the CSV link on <a href="/settings/filetypes">File types</a>.</p>
+</section>
+{% endblock %}

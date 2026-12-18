@@ -92,6 +92,18 @@
     b.after(note); setTimeout(() => note.remove(), 1800);
   }));
 
+  // a whole area that clicks its button (the reference block copies on click), but links inside still work
+  $$('[data-click="button"]').forEach(el => el.addEventListener('click', e => {
+    if (e.target.closest('a,button') || getSelection().toString()) return;
+    $('button', el)?.click();
+  }));
+
+  // review queue: editing a row's field ticks that row
+  $$('form.review [data-row]').forEach(tr => tr.addEventListener('input', e => {
+    if (!e.target.matches('.rv-cb')) { const cb = $('.rv-cb', tr); if (cb) cb.checked = true; }
+  }));
+  $$('[data-confirm-btn]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirmBtn)) e.preventDefault(); }));
+
   // confirmations: <form data-confirm="Question?">
   $$('form[data-confirm]').forEach(f => f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
 

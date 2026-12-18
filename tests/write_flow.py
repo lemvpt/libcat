@@ -56,7 +56,7 @@ check('file still served', req(f'/f/{fid}')[0] == 200)
 req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'detach', 'file_id': str(fid)})
 check('detached', not db.execute('SELECT 1 FROM work_files WHERE file_id=?', (fid,)).fetchone())
 import html as _h
-check('unlinked listed', _h.escape(new, quote=False) in req('/settings/catalog')[2])
+check('unlinked listed', _h.escape(new, quote=False) in req('/settings/unlinked')[2])
 req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'attach', 'path': new, 'role': 'primary'})
 check('attached back', db.execute("SELECT role FROM work_files WHERE file_id=? AND work_id=?", (fid, wid)).fetchone()[0] == 'primary')
 
@@ -145,5 +145,41 @@ check(f'bulk delete .{ft}', db.execute(f"SELECT count(*) FROM works WHERE id IN 
 req(f'/w/{wid}/delete', {'csrf': csrf})
 check('record deleted', not db.execute('SELECT 1 FROM works WHERE id=?', (wid,)).fetchone())
 check('CSV snapshot written', os.path.exists(os.path.join(os.path.dirname(dbp), 'csv', 'works.csv')))
+# 12. unlinked file -> record, renamed to the standard name; review queue; author merge
+import shutil, json
+src = db.execute("SELECT path FROM files WHERE filetype='pdf' AND missing=0 LIMIT 1").fetchone()[0]
+os.makedirs(os.path.join(lib, 'Unsorted test'), exist_ok=True)
+odd = f'Unsorted test/scan_{STAMP} odd name.pdf'
+shutil.copy(os.path.join(lib, src), os.path.join(lib, odd))
+req('/settings/catalog/job', {'csrf': csrf, 'job': 'scan'})
+time.sleep(3)
+for _ in range(60):
+    if '"running":false' in req('/settings/jobs.json')[2].replace(' ', ''):
+        break
+    time.sleep(1)
+nf = db.execute('SELECT id FROM files WHERE path=?', (odd,)).fetchone()
+check('scan found odd file', bool(nf))
+if nf:
+    req('/settings/catalog/unlinked', {'csrf': csrf, 'action': 'records', 'rename': '1', 'file': [str(nf[0])]})
+    p2 = db.execute('SELECT path FROM files WHERE id=?', (nf[0],)).fetchone()[0]
+    check('new record renamed file to standard', p2 == f'Unsorted test/scan_{STAMP} odd name - n.d.pdf' and os.path.exists(os.path.join(lib, p2)), p2)
+    w3 = db.execute('SELECT work_id FROM work_files WHERE file_id=?', (nf[0],)).fetchone()[0]
+    st, _, b = req('/settings/review', {'csrf': csrf, 'action': 'save', 'rename': '1', 'w': [str(w3)], f'title_{w3}': f'Reviewed {STAMP}',
+                                         f'authors_{w3}': 'Tester, Ann; Other, Bob', f'year_{w3}': '1999', f'type_{w3}': 'book', f'form_{w3}': 'non-fiction'})
+    r3 = db.execute('SELECT * FROM works WHERE id=?', (w3,)).fetchone()
+    check('review saved and cleared', r3['needs_review'] == 0 and r3['year'] == 1999 and json.loads(r3['authors']) == ['Tester, Ann', 'Other, Bob'], dict(r3))
+    p3 = db.execute('SELECT path FROM files WHERE id=?', (nf[0],)).fetchone()[0]
+    check('review renamed file', p3 == f'Unsorted test/Tester & Other - 1999 - Reviewed {STAMP}.pdf' and os.path.exists(os.path.join(lib, p3)), p3)
+    if w2:
+        db.execute('UPDATE works SET authors=? WHERE id=?', (json.dumps(['Ann Tester']), w2['id'])); db.commit()
+        page = req('/settings/authors?q=tester')[2]
+        check('author variants suggested', 'Ann Tester' in page and 'Tester, Ann' in page)
+        req('/settings/authors', {'csrf': csrf, 'action': 'merge', 'variant': ['Tester, Ann', 'Ann Tester'], 'canonical': 'Tester, Ann'})
+        a2 = json.loads(db.execute('SELECT authors FROM works WHERE id=?', (w2['id'],)).fetchone()[0])
+        check('authors merged', a2 == ['Tester, Ann'], a2)
+        check('merged name searchable', f'/w/{w2["id"]}' in req('/?author=%22Tester%2C+Ann%22')[2])
+    req('/settings/review', {'csrf': csrf, 'action': 'delete', 'with_files': '1', 'w': [str(w3)]})
+    check('review delete', not db.execute('SELECT 1 FROM works WHERE id=?', (w3,)).fetchone())
+
 print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)

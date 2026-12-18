@@ -1,0 +1,40 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Author names{% endblock %}
+{% block body %}
+<section class="sec">
+  <p>Names that are probably the same person written in different ways: accents, initials, “Given Family” against “Family, Given”, or a one-letter typo. Choose the spelling to keep and merge, or dismiss a suggestion when they are different people. {{ total }} suggestions{% if ignored %} · {{ ignored }} dismissed{% endif %}.</p>
+  <div class="inline">
+    <form class="inline" method="get" action="/settings/authors" role="search">
+      <label class="sr-only" for="aq">Filter</label><input id="aq" name="q" type="search" value="{{ q }}" placeholder="Filter names" style="width:260px;max-width:100%">
+      <button class="btn small ghost" type="submit">Filter</button>{% if q %}<a class="linkish" href="/settings/authors">Clear</a>{% endif %}
+    </form>
+    {% if ignored %}<form method="post" action="/settings/authors"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkish" name="action" value="unignore">Show dismissed again</button></form>{% endif %}
+  </div>
+  {% if groups %}
+  <div class="agroups">
+    {% for g in groups %}
+    <form class="agroup" method="post" action="/settings/authors">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <fieldset>
+        <legend class="sr-only">Spellings of {{ g.suggested }}</legend>
+        {% set gi = loop.index %}
+        {% for name, n in g.names %}
+        <input type="hidden" name="variant" value="{{ name }}">
+        <label class="check"><input type="radio" name="canonical" value="{{ name }}" {% if name == g.suggested %}checked{% endif %}>
+          <span>{{ name }}</span> <a class="faint" href="/?author=%22{{ name|replace('"', '')|urlencode }}%22">{{ n }} {{ 'record' if n == 1 else 'records' }}</a></label>
+        {% endfor %}
+        <label class="sr-only" for="c{{ gi }}">Or type the spelling to keep</label>
+        <input id="c{{ gi }}" name="custom" type="text" placeholder="…or type another spelling" class="agroup-custom">
+      </fieldset>
+      <div class="inline agroup-acts">
+        <button class="btn small" name="action" value="merge">Merge</button>
+        <label class="check small"><input type="checkbox" name="rename" value="1"> rename files</label>
+        <button class="linkish" name="action" value="ignore">Different people</button>
+      </div>
+    </form>
+    {% endfor %}
+  </div>
+  {% if nshown > groups|length %}<p class="faint">Showing {{ groups|length }} of {{ nshown }}. Merge or filter to see more.</p>{% endif %}
+  {% else %}<p class="faint">{{ 'Nothing matches.' if q else 'No variant spellings found.' }}</p>{% endif %}
+</section>
+{% endblock %}

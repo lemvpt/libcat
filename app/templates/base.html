@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>{% block title %}{{ site }}{% endblock %}</title>
 <script src="/static/theme.js"></script>
-<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
 {% block head %}{% endblock %}
 </head>
@@ -20,8 +20,9 @@
 </header>
 <div class="app">
   <aside class="side" id="side" aria-label="Navigation">
-    <a class="brand" href="/"><b>{{ site }}</b><span>{{ '{:,}'.format(nav.titles) }} titles · {{ '{:,}'.format(nav.total) }} records</span></a>
-
+    <a class="brand" href="/"><b>{{ site }}</b></a>
+    {% set path = request.url.path %}
+    {% block sidenav %}{% set path = request.url.path %}{% set p = params %}
     <div>
       <form class="nav-search" role="search" action="/" method="get">
         <label class="sr-only" for="nav-q">Search the library</label>
@@ -31,32 +32,22 @@
       <a class="adv-link" href="/search">Advanced search</a>
     </div>
 
-    {% set path = request.url.path %}
     <nav aria-label="Browse">
-      <h2 class="nav-g">Browse</h2>
       <ul class="nav-list">
+        {% set c = nav.counts %}
         <li><a href="/" {% if path == '/' and not request.url.query %}aria-current="page"{% endif %}><span>Everything</span><span class="n">{{ '{:,}'.format(nav.total) }}</span></a></li>
         <li><a href="/?form=non-fiction" {% if p.form == 'non-fiction' %}aria-current="page"{% endif %}><span>Non-fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('non-fiction', 0)) }}</span></a></li>
         <li><a href="/?form=fiction" {% if p.form == 'fiction' %}aria-current="page"{% endif %}><span>Fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('fiction', 0)) }}</span></a></li>
-        <li><a href="/authors" {% if path == '/authors' %}aria-current="page"{% endif %}><span>Authors</span></a></li>
-        <li><a href="/themes" {% if path == '/themes' %}aria-current="page"{% endif %}><span>Themes</span></a></li>
-        <li><a href="/tags" {% if path == '/tags' %}aria-current="page"{% endif %}><span>Tags</span></a></li>
-        <li><a href="/series" {% if path == '/series' %}aria-current="page"{% endif %}><span>Series &amp; collections</span></a></li>
+        <li><a href="/authors" {% if path == '/authors' %}aria-current="page"{% endif %}><span>Authors</span><span class="n">{{ '{:,}'.format(c.authors) }}</span></a></li>
+        <li><a href="/themes" {% if path == '/themes' %}aria-current="page"{% endif %}><span>Themes</span><span class="n">{{ c.themes }}</span></a></li>
+        <li><a href="/tags" {% if path == '/tags' %}aria-current="page"{% endif %}><span>Tags</span><span class="n">{{ c.tags }}</span></a></li>
+        <li><a href="/series" {% if path == '/series' %}aria-current="page"{% endif %}><span>Series &amp; collections</span><span class="n">{{ c.series }}</span></a></li>
         <li><a href="/folders" {% if path == '/folders' %}aria-current="page"{% endif %}><span>Folders</span></a></li>
         <li><a href="/?sort=added" {% if p.sort == 'added' and path == '/' %}aria-current="page"{% endif %}><span>Recently added</span></a></li>
       </ul>
     </nav>
 
-    <nav aria-label="File types">
-      <h2 class="nav-g">File type</h2>
-      <div class="ft-list">
-        {% for ft, n in nav.fts %}
-        <a class="chip{% if ft in (p.ft or []) %} on{% endif %}" href="/?{{ qs(p, ft=('toggle', ft)) if path == '/' else 'ft=' ~ ft }}" {% if ft in (p.ft or []) %}aria-current="page"{% endif %}>{{ ft }} <span class="n">{{ n }}</span></a>
-        {% endfor %}
-      </div>
-    </nav>
-
-    <form class="auto" action="/" method="get">
+    <form class="auto nav-filters" action="/" method="get">
       {% if path == '/' %}{% for k, v in p.items() %}{% if k not in ('theme', 'tag', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}{% endif %}
       <details class="nav-d" id="d-themes" {% if p.theme %}open{% endif %}>
         <summary>Themes{% if p.theme %} · {{ p.theme|length }}{% endif %}</summary>
@@ -70,11 +61,11 @@
         {% endfor %}
         <button class="btn small ghost nav-apply" type="submit">Apply</button>
       </details>
-      <details class="nav-d" id="d-tags" {% if p.tag %}open{% endif %} style="margin-top:var(--s3)">
+      <details class="nav-d" id="d-tags" {% if p.tag %}open{% endif %}>
         <summary>Tags{% if p.tag %} · {{ p.tag|length }}{% endif %}</summary>
         <label class="sr-only" for="tagfilter">Filter tags</label>
         <input class="nav-filter" id="tagfilter" type="search" placeholder="Filter tags" data-filter="#taglist" autocomplete="off">
-        <div class="nav-list nav-scroll" id="taglist">
+        <div class="nav-list" id="taglist">
           {% for t in nav.tags %}
           <label><input type="checkbox" name="tag" value="{{ t.id }}" {% if t.id|string in (p.tag or []) %}checked{% endif %}><span>{{ t.name }}</span><span class="n">{{ t.n }}</span></label>
           {% endfor %}
@@ -82,6 +73,7 @@
         <button class="btn small ghost nav-apply" type="submit">Apply</button>
       </details>
     </form>
+    {% endblock %}
 
     <div class="side-foot">
       {% if admin %}<a href="/settings" {% if path.startswith('/settings') %}aria-current="page"{% endif %}>Settings</a>{% endif %}

@@ -28,6 +28,8 @@ services:
       - type: bind
         source: ./data
         target: /data
+    # Upper bound only: it stops a runaway cover or scan job from taking the machine's memory.
+    mem_limit: ${MEM_LIMIT:-512m}
     security_opt:
       - no-new-privileges:true
     read_only: true

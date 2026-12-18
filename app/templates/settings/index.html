@@ -4,24 +4,14 @@
 <section class="sec">
   <div class="stats">
     <a href="/"><span class="n num">{{ '{:,}'.format(stats.works) }}</span><span>Records</span></a>
+    <a href="/settings/review"><span class="n num">{{ scount.review }}</span><span>Need review</span></a>
     <a href="/?vis=hidden"><span class="n num">{{ stats.hidden }}</span><span>Hidden records</span></a>
-    <a href="/?review=1"><span class="n num">{{ stats.review }}</span><span>Need review</span></a>
     <a href="/folders"><span class="n num">{{ '{:,}'.format(stats.files) }}</span><span>Files</span></a>
-    <a href="/settings/catalog#unlinked"><span class="n num">{{ stats.unlinked }}</span><span>Unlinked files</span></a>
-    <a href="/settings/catalog#missing"><span class="n num">{{ stats.missing }}</span><span>Missing files</span></a>
+    <a href="/settings/unlinked"><span class="n num">{{ scount.unlinked }}</span><span>Unlinked files</span></a>
+    <a href="/settings/missing"><span class="n num">{{ scount.missing }}</span><span>Missing files</span></a>
+    <a href="/settings/authors"><span class="n num">{{ scount.authors }}</span><span>Author names to check</span></a>
     <a href="/settings/users"><span class="n num">{{ stats.users }}</span><span>Users</span></a>
-    <a href="/settings/diagnostics"><span class="n num">{{ stats.errors }}</span><span>Errors, last 7 days</span></a>
+    <a href="/settings/log?level=ERROR"><span class="n num">{{ scount.errors }}</span><span>Errors, last 7 days</span></a>
   </div>
-</section>
-<section class="sec">
-  <h2>Shortcuts</h2>
-  <ul class="nav-list" style="max-width:520px">
-    <li><a href="/settings/catalog#add"><span>Add a record</span></a></li>
-    <li><a href="/settings/catalog#scan"><span>Scan the library for new, moved or missing files</span></a></li>
-    <li><a href="/?review=1"><span>Review queue</span><span class="n">{{ stats.review }}</span></a></li>
-    <li><a href="/?notheme=1&form=non-fiction"><span>Non-fiction without a theme</span></a></li>
-    <li><a href="/export/works.csv"><span>Export works.csv</span></a></li>
-    <li><a href="/export/files.csv"><span>Export files.csv</span></a></li>
-  </ul>
 </section>
 {% endblock %}

@@ -2,7 +2,7 @@
 {% block heading %}BIN · {{ group }}{% endblock %}
 {% block body %}
 <section class="sec">
-  <p><a href="/settings/catalog#bin">← BIN overview</a>. {{ items|length }} files{% if items|length >= 500 %} (first 500){% endif %}. To restore a file, move it back into the library folder and run a scan.</p>
+  <p><a href="/settings/bin">← BIN</a>. {{ items|length }} files{% if items|length >= 500 %} (first 500){% endif %}. To restore a file, move it back into the library folder and run a scan.</p>
   <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Original location</th><th class="num">Size</th></tr></thead>
     <tbody>{% for p, s in items %}<tr><td>{{ p }}</td><td class="num">{{ human_size(s) }}</td></tr>{% endfor %}</tbody></table></div>
   <form class="inline" method="post" action="/settings/bin/empty" style="margin-top:var(--s3)">

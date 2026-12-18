@@ -18,9 +18,9 @@
   {% for f in here %}
   <tr>
     <td>{% if viewable.get(f.filetype) and f.wid %}<a href="/read/{{ f.id }}">{{ f.path.split('/')[-1] }}</a>{% else %}{{ f.path.split('/')[-1] }}{% endif %}{% if f.missing %} <span class="bad">missing</span>{% endif %}</td>
-    <td class="faint">{{ f.filetype }}{% if f.role and f.role != 'primary' %} · {{ f.role }}{% endif %}</td>
-    <td class="num faint">{{ human_size(f.size) }}</td>
-    <td>{% if f.wid %}<a href="/w/{{ f.wid }}">{{ f.title }}</a>{% if f.visibility == 'hidden' %} <span class="pill hid">hidden</span>{% endif %}{% else %}<span class="faint">unlinked</span>{% endif %}</td>
+    <td class="faint nw">{{ f.filetype }}{% if f.role and f.role != 'primary' %} · {{ f.role }}{% endif %}</td>
+    <td class="num faint nw">{{ human_size(f.size) }}</td>
+    <td class="nw">{% if f.wid %}<a href="/w/{{ f.wid }}" title="{{ f.title }}">View</a>{% if f.visibility == 'hidden' %} <span class="pill hid">hidden</span>{% endif %}{% else %}<span class="faint">unlinked</span>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

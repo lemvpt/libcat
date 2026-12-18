@@ -165,6 +165,8 @@ def check_rw(path):
 def _thumb(data_or_img, out):
     from PIL import Image
     img = data_or_img if hasattr(data_or_img, 'size') else Image.open(io.BytesIO(data_or_img))
+    if img.format == 'JPEG':
+        img.draft('RGB', (720, 1040))    # decode a reduced JPEG: far less memory for large scans
     img = img.convert('RGB')
     img.thumbnail((360, 520))
     img.save(out, 'WEBP', quality=72)

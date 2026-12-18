@@ -6,7 +6,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends poppler-utils libarchive-tools \
  && rm -rf /var/lib/apt/lists/*
 
+# MALLOC_*: glibc keeps one memory arena per thread and rarely gives memory back; two arenas and a low trim
+# threshold keep the idle footprint small after covers or scans. THREADS caps the request thread pool.
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 THREADS=6 \
     LIBRARY_ROOT=/library DATA_DIR=/data
 
 WORKDIR /app
@@ -18,7 +21,7 @@ COPY app ./app
 # library belong to the same owner as the files Resilio Sync writes.
 RUN mkdir -p /data /library && chmod 777 /data
 EXPOSE 8000
-HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \
+HEALTHCHECK --interval=5m --timeout=5s --start-period=20s \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz').status==200 else 1)"
 # One worker: background jobs and the SQLite writer live in one process; requests run in its thread pool.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-server-header"]

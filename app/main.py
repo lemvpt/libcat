@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import auth, cite, config, db, files, search, jobs
+from . import auth, cite, config, db, files, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
@@ -55,12 +55,15 @@ class DBLogHandler(logging.Handler):
 
 @app.on_event('startup')
 def startup():
+    # Fewer request threads = fewer SQLite connections and malloc arenas held while idle (default is 40).
+    import anyio.to_thread
+    anyio.to_thread.current_default_thread_limiter().total_tokens = max(2, int(os.environ.get('THREADS', '6')))
     db.init()
     h = DBLogHandler(); h.setLevel(logging.WARNING)
     logging.getLogger().addHandler(h)
     log.setLevel(logging.INFO)
     if not db.get().execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]:
-        log.warning('No admin account yet. Create one with: docker compose exec ler python -m app.cli create-admin')
+        log.warning('No admin account yet. Create one with: docker compose exec libcat python -m app.cli create-admin')
 
 
 # ---------------------------------------------------------------- middleware: auth gate, headers, errors
@@ -85,7 +88,7 @@ class Gate(BaseHTTPMiddleware):
             resp = await call_next(request)
         except Exception as e:
             log.error('%s %s\n%s', request.method, path, traceback.format_exc())
-            return tpl.TemplateResponse(request, 'error.html', ctx(request, code=500, message='Something went wrong. The error was logged in Settings › Diagnostics.'), status_code=500)
+            return tpl.TemplateResponse(request, 'error.html', ctx(request, code=500, message='Something went wrong. The error was logged in Settings › Errors and messages.'), status_code=500)
         resp.headers.setdefault('Content-Security-Policy', CSP)
         resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
         resp.headers.setdefault('Referrer-Policy', 'same-origin')
@@ -192,7 +195,11 @@ def nav_data(admin):
         JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id ORDER BY t.name COLLATE NOCASE""").fetchall()
     total = con.execute(f"SELECT count(*) FROM works w WHERE 1 {vis}").fetchone()[0]
     titles = con.execute(f"SELECT count(DISTINCT coalesce('s'||series_id, 'w'||id)) FROM works w WHERE 1 {vis}").fetchone()[0]
-    data = dict(forms=forms, fts=fts, themes=themes, tags=tags, total=total, titles=titles)
+    n_authors = con.execute(f'''SELECT count(DISTINCT lower(trim(j.value))) FROM works w, json_each(w.authors) j
+        WHERE trim(j.value) <> '' {vis}''').fetchone()[0]
+    n_series = con.execute(f"SELECT count(DISTINCT w.series_id) FROM works w WHERE w.series_id IS NOT NULL {vis}").fetchone()[0]
+    counts = dict(authors=n_authors, themes=sum(1 for t in themes if t['n']), tags=len(tags), series=n_series)
+    data = dict(forms=forms, fts=fts, themes=themes, tags=tags, total=total, titles=titles, counts=counts)
     _nav_cache.update(t=time.time(), admin=admin, data=data)
     return data
 
@@ -243,6 +250,11 @@ async def http_error(request: Request, exc: HTTPException):
 
 
 # ---------------------------------------------------------------- login
+@app.get('/favicon.ico')
+def favicon():
+    return FileResponse(HERE / 'static' / 'favicon.svg', media_type='image/svg+xml', headers={'Cache-Control': 'public, max-age=86400'})
+
+
 @app.get('/healthz')
 def healthz():
     return {'ok': True, 'version': VERSION}
@@ -408,23 +420,7 @@ def record(request: Request, wid: int, edit: int = 0):
                                 msg=request.query_params.get('msg'), **extra))
 
 
-def standard_path(w, f, fl=None):
-    """Where the naming convention would put this file (folder kept, name standardised)."""
-    folder = os.path.dirname(f['path'])
-    base = files.base_name(w, w['series_name'] if 'series_name' in w.keys() else None)
-    ext = (f['ext'] or os.path.splitext(f['path'])[1].lstrip('.')).lower()
-    role = f['role'] if 'role' in f.keys() else 'primary'
-    if role == 'part':
-        return f['path']
-    if role == 'ancillary':
-        stem = os.path.splitext(os.path.basename(f['path']))[0]
-        return f"{folder}/{base} [{files.clean(stem)}].{ext}".lstrip('/')
-    name = f'{base}.{ext}'
-    if role != 'primary' and fl:
-        same = [x for x in fl if x['id'] != f['id'] and (x['ext'] or '').lower() == ext and x['role'] in ('primary', 'alternative')]
-        if same:
-            name = f"{base} [{'scan' if not f['has_text'] and ext == 'pdf' else 'alt'}{'' if len(same) == 1 else ' ' + str(len(same))}].{ext}"
-    return f'{folder}/{name}'.lstrip('/')
+standard_path = tools.standard_path
 
 
 def clean_list(text, sep='\n'):
@@ -501,19 +497,10 @@ async def record_files(request: Request, wid: int):
     msg = ''
     try:
         if action == 'rename_all' or action == 'rename':
-            fl = work_files(wid)
-            done = 0
-            for fr in fl:
-                if action == 'rename' and fr['id'] != fid:
-                    continue
-                new = standard_path(w, fr, fl)
-                if new != fr['path']:
-                    files.rename(fr['path'], new)
-                    with db.tx() as c:
-                        c.execute('UPDATE files SET path=?, name=? WHERE id=?', (new, os.path.basename(new), fr['id']))
-                    audit(request, 'rename-file', f'work:{wid}', {'from': fr['path'], 'to': new})
-                    done += 1
-            msg = f'{done} file(s) renamed'
+            done, problems = tools.rename_to_standard(wid, None if action == 'rename_all' else {fid})
+            for a, b in done:
+                audit(request, 'rename-file', f'work:{wid}', {'from': a, 'to': b})
+            msg = f'{len(done)} file(s) renamed' + (' · not renamed: ' + '; '.join(problems) if problems else '')
         elif action == 'bin' and fid:
             fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
             dst = files.move_to_bin(fr['path'], 'deleted from website')
@@ -531,7 +518,7 @@ async def record_files(request: Request, wid: int):
                 c.execute('DELETE FROM work_files WHERE work_id=? AND file_id=?', (wid, fid))
                 db.refresh_work_derived(c, wid); db.reindex(c, wid)
             audit(request, 'detach-file', f'work:{wid}', str(fid))
-            msg = 'File detached; it is now listed under Settings › Catalog › Unlinked files'
+            msg = 'File detached; it is now listed under Settings › Unlinked files'
         elif action == 'attach':
             path = files.nfc((f.get('path') or '').strip().strip('/'))
             fr = con.execute('SELECT * FROM files WHERE path=?', (path,)).fetchone()
@@ -549,6 +536,11 @@ async def record_files(request: Request, wid: int):
                 db.refresh_work_derived(c, wid); db.reindex(c, wid)
             audit(request, 'attach-file', f'work:{wid}', path)
             msg = 'File attached'
+            if f.get('rename'):
+                done, problems = tools.rename_to_standard(wid, {fr['id']})
+                for a, b in done:
+                    audit(request, 'rename-file', f'work:{wid}', {'from': a, 'to': b})
+                msg += ' and renamed to the standard name' if done else (' (not renamed: ' + '; '.join(problems) + ')' if problems else '')
     except (OSError, ValueError, PermissionError) as e:
         log.warning('file action %s on work %s failed: %s', action, wid, e)
         msg = f'Failed: {e}'
@@ -628,6 +620,7 @@ def cover(request: Request, fid: int):
     if not out.exists() and not none.exists():
         if not files.make_cover(f):
             none.touch()
+        jobs.trim()
     if out.exists():
         return FileResponse(out, media_type='image/webp')
     return Response(status_code=204)
