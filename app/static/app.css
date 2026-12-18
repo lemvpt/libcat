@@ -87,10 +87,18 @@ details.nav-d > summary:hover{color:var(--fg)}
 .nav-filter{width:100%;margin-bottom:6px}
 input.nav-filter{font-size:14px;padding:6px 10px}
 .nav-apply{margin-top:var(--s1)}
-.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:2px;padding-top:var(--s2);border-top:1px solid var(--hair);font-size:14px}
-.side-foot a,.side-foot button{appearance:none;background:none;border:0;padding:6px 0;font:inherit;color:var(--muted);text-decoration:none;text-align:left;cursor:pointer;display:flex;align-items:center;gap:10px}
-.side-foot a:hover,.side-foot button:hover{color:var(--accent)}
-.side-foot .who{font-size:12px;color:var(--faint);padding-top:6px}
+.side{padding-bottom:0}
+.side-foot{position:sticky;bottom:0;z-index:3;margin-top:auto;display:flex;align-items:center;gap:4px;background:var(--bg);
+  border-top:1px solid var(--hair);padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px))}
+.side-foot form{display:contents}
+.side-foot .icon-btn{width:38px;height:38px;border-radius:var(--r);color:var(--muted)}
+.side-foot .icon-btn svg{width:20px;height:20px}
+.side-foot .icon-btn:hover{color:var(--accent);background:var(--soft)}
+.side-foot .icon-btn[aria-current="page"]{color:var(--accent)}
+.side-foot button[type=submit]{margin-left:auto}
+.theme-toggle .i-sun{display:none}
+.theme-toggle.is-dark .i-sun{display:inline}
+.theme-toggle.is-dark .i-moon{display:none}
 .topbar{display:none}
 .main{min-width:0;padding:var(--s8) max(clamp(16px,5vw,80px),env(safe-area-inset-right,0px)) var(--s12) max(clamp(24px,3vw,48px),env(safe-area-inset-left,0px))}
 .view{max-width:1240px}
@@ -349,7 +357,7 @@ legend{padding:0}
   .burger[aria-expanded="true"] i{background:transparent}
   .burger[aria-expanded="true"] i::before{transform:translateY(7px) rotate(45deg)}
   .burger[aria-expanded="true"] i::after{transform:translateY(-7px) rotate(-45deg)}
-  .side{position:fixed;z-index:15;top:56px;left:0;right:0;bottom:0;height:auto;background:var(--bg);padding:var(--s3) var(--gutR) calc(var(--s6) + env(safe-area-inset-bottom,0px)) var(--gut)}
+  .side{position:fixed;z-index:15;top:56px;left:0;right:0;bottom:0;height:auto;background:var(--bg);padding:var(--s3) var(--gutR) 0 var(--gut)}
   .topbar .brand b{font-size:26px}
   .side:not(.open){display:none}
   .side .brand{display:none}

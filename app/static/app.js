@@ -8,6 +8,7 @@
     const t = document.documentElement.getAttribute('data-theme');
     const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     $$('.theme-label').forEach(el => el.textContent = dark ? 'Light mode' : 'Dark mode');
+    $$('.theme-toggle').forEach(b => { const l = dark ? 'Light mode' : 'Dark mode'; b.setAttribute('aria-label', l); b.title = l; b.classList.toggle('is-dark', dark); });
     return dark;
   };
   themeLabel();
