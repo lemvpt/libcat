@@ -5,7 +5,7 @@
   <p>{{ '{:,}'.format(total) }} records are marked for review. Correct the fields in place, tick the records (editing a field ticks its row), then save. Saving marks them as reviewed.</p>
   <form class="inline" method="get" action="/settings/review" role="search">
     <label class="sr-only" for="rq">Filter</label><input id="rq" name="q" type="search" value="{{ q }}" placeholder="Filter by title, author or file" style="min-width:min(300px,100%)">
-    <button class="btn small ghost" type="submit">Filter</button>{% if q %}<a class="linkish" href="/settings/review">Clear</a>{% endif %}
+    <button class="btn small ghost" type="submit">Filter</button>{% if q %}<a class="btn small ghost" href="/settings/review">Clear</a>{% endif %}
   </form>
   {% if rows %}
   <form method="post" action="/settings/review" class="review" id="review">

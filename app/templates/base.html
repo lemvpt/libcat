@@ -8,7 +8,7 @@
 <title>{% block title %}{{ site }}{% endblock %}</title>
 <script src="/static/theme.js"></script>
 <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<link rel="stylesheet" href="/static/app.css?v={{ av }}">
 {% block head %}{% endblock %}
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
@@ -16,7 +16,7 @@
 {% set p = params %}
 <header class="topbar">
   <a class="brand" href="/"><b>{{ site }}</b></a>
-  <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="side">Menu <i aria-hidden="true"></i></button>
+  <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="side" aria-label="Menu"><i aria-hidden="true"></i></button>
 </header>
 <div class="app">
   <aside class="side" id="side" aria-label="Navigation">
@@ -94,7 +94,7 @@
     </div>
   </main>
 </div>
-<script src="/static/app.js?v={{ version }}"></script>
+<script src="/static/app.js?v={{ av }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

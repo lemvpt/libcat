@@ -6,7 +6,7 @@
   <div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>Type</th><th class="num">Files</th><th class="num">Records</th><th class="num">Size</th><th></th></tr></thead>
     <tbody>{% for r in fts %}<tr><td class="nw"><b>{{ r.filetype }}</b></td><td class="num">{{ r.n }}</td><td class="num">{{ r.works }}</td><td class="num">{{ human_size(r.size) }}</td>
-      <td class="act"><span class="inline"><a class="linkish" href="/?ft={{ r.filetype }}">Show</a><a class="linkish" href="/export/results.csv?ft={{ r.filetype }}">CSV</a><a class="linkish" href="/settings/catalog/bulk?ft={{ r.filetype }}&ftmode=primary">Delete records…</a></span></td></tr>{% endfor %}</tbody>
+      <td class="act"><div class="ctl-row end"><a class="btn small ghost" href="/?ft={{ r.filetype }}">Show</a><a class="btn small ghost" href="/export/results.csv?ft={{ r.filetype }}">CSV</a><a class="btn small ghost" href="/settings/catalog/bulk?ft={{ r.filetype }}&ftmode=primary">Delete records…</a></div></td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 {% endblock %}

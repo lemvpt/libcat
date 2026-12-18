@@ -73,21 +73,42 @@
   $$('.cover img').forEach(img => img.addEventListener('load', () => { if (!img.naturalWidth) img.closest('.cover').classList.add('none'); }));
 
   // copy buttons: data-copy="#id" copies that element's text; data-copy-text copies the attribute
-  $$('[data-copy],[data-copy-text]').forEach(b => b.addEventListener('click', async () => {
-    const text = b.dataset.copyText ?? $(b.dataset.copy)?.innerText ?? '';
-    let ok = false;
-    try { await navigator.clipboard.writeText(text.trim()); ok = true; }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text.trim()); return true; }
     catch (e) {
       const ta = document.createElement('textarea'); ta.value = text.trim(); document.body.append(ta); ta.select();
-      try { ok = document.execCommand('copy'); } catch (e2) {} ta.remove();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} ta.remove(); return ok;
     }
-    if (b.classList.contains('icon-btn')) {          // icon buttons show a tick instead of a text note
-      const old = b.innerHTML, lab = b.getAttribute('aria-label');
-      b.innerHTML = ok ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>' : '!';
-      b.setAttribute('aria-label', ok ? 'Copied' : 'Copy failed'); b.classList.add('done');
-      setTimeout(() => { b.innerHTML = old; b.setAttribute('aria-label', lab); b.classList.remove('done'); }, 1600);
-      return;
-    }
+  }
+  function tick(b, ok) {                              // icon buttons show a tick instead of a text note
+    const old = b.innerHTML, lab = b.getAttribute('aria-label');
+    b.innerHTML = ok ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>' : '!';
+    b.setAttribute('aria-label', ok ? 'Copied' : 'Copy failed'); b.classList.add('done');
+    setTimeout(() => { b.innerHTML = old; b.setAttribute('aria-label', lab); b.classList.remove('done'); }, 1600);
+  }
+  // share links: make the link, copy it, and show it under the file so it can be copied by hand too
+  $$('.share-form').forEach(f => f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const b = f.querySelector('button'); b.disabled = true;
+    try {
+      const r = await fetch(f.action, { method: 'POST', body: new FormData(f), headers: { Accept: 'application/json' } });
+      if (!r.ok) throw new Error(await r.text());
+      const j = await r.json(), url = location.origin + j.path;
+      const ok = await copyText(url); tick(b, ok);
+      const li = f.closest('li') || f.parentElement;
+      li.querySelector('.share-out')?.remove();
+      const out = document.createElement('div'); out.className = 'share-out'; out.setAttribute('role', 'status');
+      out.innerHTML = '<span></span><input type="text" readonly aria-label="Share link">';
+      out.querySelector('span').textContent = (ok ? 'Link copied' : 'Share link') + ` · works until ${j.expires} · shown only now`;
+      const inp = out.querySelector('input'); inp.value = url; inp.addEventListener('focus', () => inp.select());
+      li.append(out); if (!ok) inp.focus();
+    } catch (e) { tick(b, false); }
+    b.disabled = false;
+  }));
+  $$('[data-copy],[data-copy-text]').forEach(b => b.addEventListener('click', async () => {
+    const text = b.dataset.copyText ?? $(b.dataset.copy)?.innerText ?? '';
+    const ok = await copyText(text);
+    if (b.classList.contains('icon-btn')) { tick(b, ok); return; }
     const note = document.createElement('span'); note.className = 'copied'; note.setAttribute('role', 'status');
     note.textContent = ok ? 'Copied' : 'Copy failed';
     b.after(note); setTimeout(() => note.remove(), 1800);

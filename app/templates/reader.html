@@ -8,7 +8,7 @@
 <title>{{ w.title if w else f.name }} · {{ site }}</title>
 <script src="/static/theme.js"></script>
 <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<link rel="stylesheet" href="/static/app.css?v={{ av }}">
 </head>
 <body class="reader-page">
 <div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ f.name }}">
@@ -59,7 +59,7 @@
     {% endif %}
   </div>
 </div>
-{% if kind == 'book' %}<script type="module" src="/static/reader-book.js?v={{ version }}"></script>{% endif %}
-{% if kind == 'comic' %}<script src="/static/reader-comic.js?v={{ version }}"></script>{% endif %}
+{% if kind == 'book' %}<script type="module" src="/static/reader-book.js?v={{ av }}"></script>{% endif %}
+{% if kind == 'comic' %}<script src="/static/reader-comic.js?v={{ av }}"></script>{% endif %}
 </body>
 </html>

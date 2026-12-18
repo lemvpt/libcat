@@ -8,7 +8,7 @@ A private website for the library. It lets you browse, search, read and edit the
   - `library.sqlite` is the database;
   - `covers/` holds cached thumbnails;
   - `csv/` holds a CSV copy of the catalogue, rewritten a few seconds after every change.
-- **Accounts:** local accounts with argon2 password hashes. There is no self sign-up. Every page and file request is checked against the session.
+- **Accounts:** local accounts with argon2 password hashes. There is no self sign-up. Every page and file request is checked against the session, except share links that an administrator makes for single files.
 
 ---
 
@@ -125,11 +125,15 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
   - Settings has its own side navigation, one task per page.
   - **Catalog:** find and add records; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance jobs (scan, covers, themes, search index, CSV); the BIN.
   - **Classification:** **author names** (finds the same person spelled in different ways and merges the spellings), themes and tags.
-  - **Users:** accounts, adding a user, failed sign-ins.
+  - **Users:** accounts, adding a user, failed sign-ins, and the **yearly subscription** (below).
   - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options.
   - Making records from unlinked files renames those files to the standard name, *Author - Year - Title*, in the same folder (you can untick this).
 
 Readers can browse and read but cannot see hidden (personal) records. Admins can see everything and edit.
+
+**Share links.** On a public record, an administrator's share icon next to a file makes a link that downloads that one file without signing in. The link is copied and shown once (only a hash is stored), and expires after 30 days by default. Settings › Share links lists every link with its download count, can revoke links and sets how long new links last. Hidden records cannot be shared; each download is recorded in Activity.
+
+**Yearly subscription.** Settings › Accounts can turn on one shared reader login for many people. Its username is the current year (`2026`), and the password is shown there with a copy button and a **Generate new password** button (which signs everyone out of it). On 1 January the old year's login is disabled and the new year's is created with a new password. The switch happens at midnight on the container's clock (UTC), which in winter is also midnight in Lisbon. The shared login is a reader that also cannot change its password or download the CSV exports. Four-digit usernames are reserved for it.
 
 New files dropped into the library appear after **Settings › Maintenance › Scan library**, listed under *Unlinked files*. From there you can create records for them or attach them to existing records. Files moved outside the site are followed by name and size.
 

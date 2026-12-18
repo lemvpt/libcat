@@ -1,8 +1,14 @@
 {% extends 'base.html' %}
 {% block title %}Account · {{ site }}{% endblock %}
 {% block content %}
-<header class="head"><h1>{{ user.username }}</h1><p>{{ 'Administrator' if admin else 'Reader' }} · last sign-in {{ (user.last_login or '')[:16]|replace('T', ' ') }}</p></header>
+<header class="head"><h1>{{ user.username }}</h1>
+  <p>{% if shared %}Shared reader access · valid until 31 December {{ user.username }}{% else %}{{ 'Administrator' if admin else 'Reader' }} · last sign-in {{ (user.last_login or '')[:16]|replace('T', ' ') }}{% endif %}</p></header>
 {% if msg %}<p class="msg" role="status">{{ msg }}</p>{% endif %}
+{% if shared %}
+<section class="sec">
+  <p>This is the library's shared yearly login. You can browse, search, read and download the public records. The password is managed by the library's administrators and changes every year.</p>
+</section>
+{% else %}
 <section class="sec">
   <h2>Change password</h2>
   <form class="form" method="post" action="/account" style="max-width:520px">
@@ -15,6 +21,7 @@
 </section>
 <section class="sec">
   <h2>Export</h2>
-  <p><a href="/export/works.csv">Download the catalog as CSV</a>{% if admin %} · <a href="/export/files.csv">files CSV</a>{% endif %}</p>
+  <div class="inline"><a class="btn small ghost" href="/export/works.csv">Download the catalog (CSV)</a>{% if admin %}<a class="btn small ghost" href="/export/files.csv">Files (CSV)</a>{% endif %}</div>
 </section>
+{% endif %}
 {% endblock %}

@@ -20,6 +20,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
             missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
             authors=len(tools.author_groups(con)),
+            shares=con.execute('SELECT count(*) FROM shares WHERE revoked=0 AND expires_at>?', (auth.now(),)).fetchone()[0],
             errors=con.execute("SELECT count(*) FROM app_log WHERE level IN ('ERROR','CRITICAL') AND at > datetime('now','-7 days')").fetchone()[0])
 
     def menu(c):
@@ -32,6 +33,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                          ('missing', 'Missing files', '/settings/missing', c['missing']),
                          ('filetypes', 'File types', '/settings/filetypes', None),
                          ('export', 'Export', '/settings/export', None),
+                         ('shares', 'Share links', '/settings/shares', c['shares'] or None),
                          ('maintenance', 'Maintenance', '/settings/maintenance', None),
                          ('bin', 'BIN', '/settings/bin', None)]),
             ('Classification', [('authors', 'Author names', '/settings/authors', c['authors']),
@@ -265,6 +267,34 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case})
         return back('/settings/options', 'Options saved')
 
+    # ------------------------------------------------------------ share links
+    @app.get('/settings/shares', response_class=HTMLResponse)
+    def s_shares(request: Request):
+        rows = db.get().execute('''SELECT s.*, w.title, f.path FROM shares s LEFT JOIN works w ON w.id=s.work_id
+                                   LEFT JOIN files f ON f.id=s.file_id ORDER BY s.id DESC LIMIT 200''').fetchall()
+        return page(request, 'shares', shares=rows, now=auth.now(), days=db.setting('share_days', '30'))
+
+    @app.post('/settings/shares')
+    async def s_shares_post(request: Request):
+        need_admin(request)
+        f = await request.form()
+        action, sid = f.get('action', ''), search.to_int(f.get('id'))
+        with db.tx() as c:
+            if action == 'revoke' and sid:
+                c.execute('UPDATE shares SET revoked=1 WHERE id=?', (sid,)); msg = 'Link revoked'
+            elif action == 'revoke_all':
+                n = c.execute('UPDATE shares SET revoked=1 WHERE revoked=0 AND expires_at>?', (auth.now(),)).rowcount; msg = f'{n} links revoked'
+            elif action == 'clear':
+                n = c.execute('DELETE FROM shares WHERE revoked=1 OR expires_at<=?', (auth.now(),)).rowcount; msg = f'{n} old links removed from the list'
+            elif action == 'days':
+                d = max(1, min(365, search.to_int(f.get('days')) or 30))
+                c.execute("INSERT INTO settings(key,value) VALUES ('share_days',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(d),))
+                msg = f'New links last {d} days'
+            else:
+                msg = 'Nothing done'
+        audit(request, f'share-{action}', f'share:{sid or ""}', msg)
+        return back('/settings/shares', msg)
+
     # ------------------------------------------------------------ themes and tags
     @app.get('/settings/themes', response_class=HTMLResponse)
     def s_themes(request: Request):
@@ -356,7 +386,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         con = db.get()
         users = con.execute('''SELECT u.*, (SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?) sessions
                                FROM users u ORDER BY u.username COLLATE NOCASE''', (auth.now(),)).fetchall()
-        return page(request, 'users', users=users)
+        return page(request, 'users', users=users, yearly=auth.yearly_status())
 
     @app.get('/settings/users/new', response_class=HTMLResponse)
     def s_users_new(request: Request):
@@ -375,7 +405,16 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         action, uid = g('action'), search.to_int(g('id'))
         me = request.state.user
         try:
-            if action == 'add':
+            target = db.get().execute('SELECT * FROM users WHERE id=?', (uid,)).fetchone() if uid else None
+            if auth.is_shared(target) and action not in ('signout',):
+                raise ValueError('the yearly login is managed under Yearly subscription')
+            if action == 'yearly_on':
+                auth.yearly_set(True); msg = 'Yearly subscription on'
+            elif action == 'yearly_off':
+                auth.yearly_set(False); msg = 'Yearly subscription off; its sessions were ended'
+            elif action == 'yearly_password':
+                auth.yearly_new_password(); msg = 'New yearly password generated; its sessions were ended'
+            elif action == 'add':
                 auth.create_user(g('username'), f.get('password') or '', g('role') or 'reader'); msg = f'User {g("username")} created'
             elif action == 'password' and uid:
                 auth.set_password(uid, f.get('password') or ''); auth.end_sessions(uid); msg = 'Password set; that user was signed out'
@@ -406,6 +445,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         except (ValueError, sqlite3.IntegrityError) as e:
             msg = f'Failed: {e}'
         audit(request, f'user-{action}', f'user:{uid or g("username")}', g('role'))
+        if action.startswith('yearly'):
+            return RedirectResponse(f'/settings/users?msg={quote(msg)}#yearly', 303)
         return back('/settings/users/new' if action == 'add' and msg.startswith('Failed') else '/settings/users', msg)
 
     # ------------------------------------------------------------ diagnostics

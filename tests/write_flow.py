@@ -134,8 +134,9 @@ perm = [x for x in re.findall(r'aria-label="(OK|Failed)">.{0,40}</span></td><td>
 check('diagnostics permission checks pass', perm and all(x[0] == 'OK' for x in perm), perm)
 
 # 10. bulk delete by filetype (records + files to BIN)
-ft = db.execute("SELECT f.filetype FROM files f JOIN work_files wf ON wf.file_id=f.id GROUP BY 1 HAVING count(*)=1 LIMIT 1").fetchone()[0]
-ids = [r[0] for r in db.execute("SELECT DISTINCT wf.work_id FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE f.filetype=?", (ft,))]
+ft, one = db.execute("""SELECT f.filetype, min(wf.work_id) FROM files f JOIN work_files wf ON wf.file_id=f.id
+                         GROUP BY 1 ORDER BY count(*), 1 LIMIT 1""").fetchone()     # rarest type; one record of it
+ids = [one]
 req('/settings/catalog/bulk', {'csrf': csrf, 'ids': ','.join(map(str, ids)), 'with_files': '1', 'confirm': 'nope'})
 check('bulk needs confirmation', db.execute(f"SELECT count(*) FROM works WHERE id IN ({','.join(map(str, ids))})").fetchone()[0] == len(ids))
 req('/settings/catalog/bulk', {'csrf': csrf, 'ids': ','.join(map(str, ids)), 'with_files': '1', 'confirm': 'DELETE'})
@@ -180,6 +181,52 @@ if nf:
         check('merged name searchable', f'/w/{w2["id"]}' in req('/?author=%22Tester%2C+Ann%22')[2])
     req('/settings/review', {'csrf': csrf, 'action': 'delete', 'with_files': '1', 'w': [str(w3)]})
     check('review delete', not db.execute('SELECT 1 FROM works WHERE id=?', (w3,)).fetchone())
+
+# 13. yearly subscription: shared reader login named after the year
+was_on = (db.execute("SELECT value FROM settings WHERE key='yearly_enabled'").fetchone() or ['0'])[0] == '1'
+req('/settings/users', {'csrf': csrf, 'action': 'yearly_on'})
+year = time.strftime('%Y')
+ypw = db.execute("SELECT value FROM settings WHERE key='yearly_password'").fetchone()[0]
+check('yearly account active', db.execute("SELECT count(*) FROM users WHERE username=? AND kind='yearly' AND disabled=0", (year,)).fetchone()[0] == 1)
+check('yearly password shown to admin', ypw in req('/settings/users')[2])
+jar2 = http.cookiejar.CookieJar(); op2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar2))
+def req2(path, data=None):
+    try:
+        r = op2.open(urllib.request.Request(base + path, data=urllib.parse.urlencode(data).encode() if data is not None else None)); return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, ''
+req2('/login', {'username': year, 'password': ypw, 'next': '/'})
+st, page = req2('/')
+check('yearly login reads', st == 200 and 'Sign out' in page)
+csrf2 = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+check('yearly blocked from settings and exports', all(req2(u)[0] == 403 for u in ('/settings', '/export/works.csv', '/export/files.csv')))
+check('yearly cannot change password', req2('/account', {'csrf': csrf2, 'current': ypw, 'new': 'z' * 12, 'new2': 'z' * 12})[0] == 403)
+req('/settings/users', {'csrf': csrf, 'action': 'yearly_password'})
+check('new yearly password ends sessions', req2('/settings/users')[0] != 403 and 'Sign out' not in req2('/')[1])
+if not was_on:
+    req('/settings/users', {'csrf': csrf, 'action': 'yearly_off'})
+
+# 14. share links: public download of one file, revocable; hidden records refused
+sf = db.execute('''SELECT f.id, wf.work_id FROM files f JOIN work_files wf ON wf.file_id=f.id JOIN works w ON w.id=wf.work_id
+                   WHERE w.visibility='public' AND f.missing=0 AND f.filetype='pdf' LIMIT 1''').fetchone()
+r = urllib.request.Request(base + '/share', data=urllib.parse.urlencode({'csrf': csrf, 'file_id': sf['id']}).encode(), headers={'Accept': 'application/json'})
+spath = json.loads(op.open(r).read())['path']
+anon = urllib.request.build_opener()
+def anon_get(path):
+    try:
+        resp = anon.open(base + path); return resp.status, resp.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers
+st, hd = anon_get(spath)
+check('share link downloads without login', st == 200 and 'attachment' in hd.get('Content-Disposition', '') and 'noindex' in hd.get('X-Robots-Tag', ''))
+check('other files still need login', anon_get(f'/f/{sf["id"]}')[0] == 401)
+hf = db.execute('''SELECT f.id FROM files f JOIN work_files wf ON wf.file_id=f.id JOIN works w ON w.id=wf.work_id
+                   WHERE w.visibility='hidden' LIMIT 1''').fetchone()
+if hf:
+    check('hidden record cannot be shared', req('/share', {'csrf': csrf, 'file_id': hf['id']})[0] == 400)
+sid = db.execute('SELECT max(id) FROM shares').fetchone()[0]
+req('/settings/shares', {'csrf': csrf, 'action': 'revoke', 'id': sid})
+check('revoked link refused', anon_get(spath)[0] == 410)
 
 print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)

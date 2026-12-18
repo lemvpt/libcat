@@ -3,7 +3,10 @@
 {% block body %}
 {% set pencil %}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z"/><path d="M11.5 5.5l3 3"/></svg>{% endset %}
 <section class="sec" id="themes">
-  <p>Themes are the subject categories in the navigation; fiction themes are shown as genres. Each theme has keywords that “Assign themes” (Catalog › Maintenance) uses to suggest themes for new records. A keyword starting with <code>=</code> only matches exactly. {{ unthemed }} public records have no theme: <a href="/?notheme=1">see them</a>.</p>
+  <div class="listbar">
+  <p>Themes are the subject categories in the navigation; fiction themes are shown as genres. Each theme has keywords that “Assign themes” (Catalog › Maintenance) uses to suggest themes for new records. A keyword starting with <code>=</code> only matches exactly.</p>
+  <a class="btn small ghost" href="/?notheme=1">Records without a theme ({{ unthemed }})</a>
+  </div>
 
   <details class="new-d" {% if request.query_params.get('new') %}open{% endif %}>
     <summary>+ New theme</summary>

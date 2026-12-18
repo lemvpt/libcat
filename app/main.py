@@ -1,6 +1,6 @@
 """Biblioteca web app: browse, search, read and manage the library catalog."""
-import csv, io, json, unicodedata, logging, mimetypes, os, platform, re, shutil, sqlite3, subprocess, threading, time, traceback
-from datetime import datetime
+import csv, io, json, unicodedata, logging, mimetypes, os, platform, re, secrets, shutil, sqlite3, subprocess, threading, time, traceback
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode, quote
 
@@ -14,6 +14,14 @@ from . import auth, cite, config, db, files, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
+
+
+def asset_v():
+    """Cache-busting value for /static links: changes whenever a static file changes."""
+    try:
+        return format(int(max(e.stat().st_mtime for e in os.scandir(HERE / 'static') if e.is_file())), 'x')
+    except (OSError, ValueError):
+        return VERSION
 HERE = Path(__file__).parent
 class CSRFError(Exception):
     pass
@@ -67,7 +75,7 @@ def startup():
 
 
 # ---------------------------------------------------------------- middleware: auth gate, headers, errors
-PUBLIC = ('/login', '/static/', '/healthz', '/favicon.ico')
+PUBLIC = ('/login', '/static/', '/healthz', '/favicon.ico', '/s/')
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' blob:; script-src 'self'; "
        "font-src 'self' data: blob:; frame-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; "
        "object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
@@ -78,6 +86,7 @@ class Gate(BaseHTTPMiddleware):
         path = request.url.path
         user, sess = (None, None)
         if not path.startswith('/static/'):
+            auth.yearly_tick()
             user, sess = auth.current(request)
         request.state.user, request.state.sess = user, sess
         if not user and not path.startswith(PUBLIC):
@@ -102,6 +111,15 @@ app.add_middleware(Gate)
 
 
 # ---------------------------------------------------------------- helpers
+def is_shared(request):
+    return auth.is_shared(request.state.user)
+
+
+def no_shared(request):
+    if is_shared(request):
+        raise HTTPException(403, 'Not available with the shared yearly login')
+
+
 def is_admin(request):
     u = request.state.user
     return bool(u and u['role'] == 'admin')
@@ -210,8 +228,8 @@ def bust_nav():
 
 def ctx(request, **kw):
     admin = is_admin(request)
-    base = dict(request=request, user=request.state.user, admin=admin, csrf=(request.state.sess['csrf'] if request.state.sess else ''),
-                site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION,
+    base = dict(request=request, user=request.state.user, admin=admin, shared=is_shared(request), csrf=(request.state.sess['csrf'] if request.state.sess else ''),
+                site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION, av=asset_v(),
                 nav=nav_data(admin) if request.state.user else None, params=params_of(request), qs=qs,
                 authors_short=authors_short, display_name=display_name, human_size=human_size, jl=jl,
                 viewable=config.VIEWABLE)
@@ -595,9 +613,13 @@ def serve_file(request: Request, fid: int, dl: int = 0):
         raise HTTPException(404, 'Not found')
     if not p.exists() or not p.is_file():
         raise HTTPException(404, 'File not found on disk')
+    return _file_response(p, f, dl)
+
+
+def _file_response(p, f, dl, extra=None):
     mt = mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
     ft = (f['filetype'] or '').lower()
-    headers = {'Content-Disposition': _disposition('attachment' if dl else 'inline', p.name)}
+    headers = {'Content-Disposition': _disposition('attachment' if dl else 'inline', p.name), **(extra or {})}
     if ft in ('html', 'htm', 'txt', 'svg', 'xml') or mt in ('text/html', 'image/svg+xml'):
         headers['Content-Security-Policy'] = 'sandbox; default-src none; img-src data:; style-src unsafe-inline'
         if mt == 'text/html' and not dl:
@@ -607,6 +629,62 @@ def serve_file(request: Request, fid: int, dl: int = 0):
     if mt.startswith('text/') and 'charset' not in mt:
         mt += '; charset=utf-8'
     return FileResponse(p, media_type=mt, headers=headers)
+
+
+# ---------------------------------------------------------------- share links (public, one file each)
+# An administrator makes a link for one file of a public record. The link works without signing in until it
+# expires or is revoked. Only a hash of the token is stored; the link is shown once, when it is made.
+def share_days():
+    return max(1, min(365, search.to_int(db.setting('share_days', '30')) or 30))
+
+
+@app.post('/share')
+def share_create(request: Request, file_id: int = Form(...)):
+    need_admin(request)
+    con = db.get()
+    row = con.execute('''SELECT w.id wid, f.path FROM work_files wf JOIN works w ON w.id=wf.work_id JOIN files f ON f.id=wf.file_id
+                         WHERE wf.file_id=? AND w.visibility='public' AND f.missing=0 ORDER BY wf.role='primary' DESC''', (file_id,)).fetchone()
+    if not row:
+        raise HTTPException(400, 'Only files of public records can be shared')
+    token = secrets.token_urlsafe(32)
+    days = share_days()
+    exp = (datetime.now(timezone.utc) + timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    with db.tx() as c:
+        c.execute('INSERT INTO shares(token_hash,file_id,work_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?)',
+                  (auth._h(token), file_id, row['wid'], request.state.user['username'], auth.now(), exp))
+    audit(request, 'share-create', f"work:{row['wid']}", f"file {file_id} · {row['path']} · {days} days")
+    path = f'/s/{token}'
+    if 'application/json' in request.headers.get('accept', ''):
+        return JSONResponse({'path': path, 'expires': exp[:10], 'days': days})
+    return RedirectResponse(f"/w/{row['wid']}?msg=" + quote(f'Share link (shown only now, valid {days} days): {str(request.base_url).rstrip("/")}{path}'), 303)
+
+
+@app.get('/s/{token}')
+def share_get(request: Request, token: str):
+    con = db.get()
+    sh = con.execute('SELECT * FROM shares WHERE token_hash=?', (auth._h(token),)).fetchone()
+    f = None
+    if sh and not sh['revoked'] and sh['expires_at'] > auth.now():
+        f = con.execute('''SELECT f.* FROM files f JOIN work_files wf ON wf.file_id=f.id JOIN works w ON w.id=wf.work_id
+                           WHERE f.id=? AND w.visibility='public' AND f.missing=0''', (sh['file_id'],)).fetchone()
+    p = None
+    if f:
+        try:
+            p = files.abs_path(f['path'])
+        except PermissionError:
+            p = None
+    if not p or not p.is_file():
+        return HTMLResponse('<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">'
+                            '<title>Link not available</title><p style="font:16px system-ui;margin:3em">'
+                            'This link has expired or is no longer available.</p>', 410,
+                            headers={'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer'})
+    with db.tx() as c:
+        c.execute('UPDATE shares SET downloads=downloads+1, last_at=? WHERE id=?', (auth.now(), sh['id']))
+        c.execute('INSERT INTO audit(at,user,action,target,detail) VALUES (?,?,?,?,?)',
+                  (auth.now(), '(share link)', 'share-download', f"work:{sh['work_id']}", f"share {sh['id']} · {auth.client_ip(request)}"))
+    return _file_response(p, f, 1, {'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer',
+                                    'Cache-Control': 'private, no-store',
+                                    'Content-Security-Policy': "sandbox; default-src 'none'"})
 
 
 PLACEHOLDER = None
@@ -692,11 +770,13 @@ def csv_response(header, rows, name):
 
 @app.get('/export/works.csv')
 def export_works(request: Request):
+    no_shared(request)
     return csv_response(WORK_COLS, works_csv_rows(admin=is_admin(request)), 'works.csv')
 
 
 @app.get('/export/results.csv')
 def export_results(request: Request):
+    no_shared(request)
     p = params_of(request)
     return csv_response(WORK_COLS, works_csv_rows(search.ids(p, is_admin(request)), admin=is_admin(request)), 'search-results.csv')
 
@@ -715,6 +795,7 @@ def account(request: Request, msg: str = ''):
 
 @app.post('/account')
 def account_post(request: Request, current: str = Form(''), new: str = Form(''), new2: str = Form('')):
+    no_shared(request)
     u = request.state.user
     try:
         auth.ph.verify(u['pw_hash'], current)

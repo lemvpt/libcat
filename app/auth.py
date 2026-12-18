@@ -1,5 +1,5 @@
 """Local accounts: argon2 password hashes, server-side sessions, CSRF tokens, login rate limit."""
-import hashlib, secrets
+import hashlib, logging, re, secrets
 from datetime import datetime, timedelta, timezone
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
@@ -111,6 +111,8 @@ def create_user(username, password, role='reader'):
         raise ValueError('invalid username')
     if role not in ('admin', 'reader'):
         raise ValueError('role must be admin or reader')
+    if YEAR_NAME.fullmatch(username):
+        raise ValueError('four-digit names are reserved for the yearly subscription')
     with db.tx() as c:
         c.execute('INSERT INTO users(username,pw_hash,role,created_at) VALUES (?,?,?,?)',
                   (username, hash_pw(password), role, now()))
@@ -119,3 +121,87 @@ def create_user(username, password, role='reader'):
 def set_password(user_id, password):
     with db.tx() as c:
         c.execute('UPDATE users SET pw_hash=? WHERE id=?', (hash_pw(password), user_id))
+
+
+# ---------------------------------------------------------------- yearly subscription
+# One shared reader account named after the current year ("2026"). On 1 January the old year's
+# account is disabled (its sessions end) and the new year's account is created with a new password.
+# The password is kept readable in the settings table so administrators can see and hand it out;
+# it only opens a reader account, which cannot reach settings, editing, exports or its own password.
+YEAR_NAME = re.compile(r'\d{4}')
+_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'      # no 0/o, 1/l/i
+_year_checked = None
+log = logging.getLogger('libcat')
+
+
+def is_shared(u):
+    return bool(u and u['kind'] == 'yearly')
+
+
+def this_year():
+    return datetime.now().year     # container clock (UTC); midnight UTC on 1 January is also midnight in Lisbon
+
+
+def new_shared_password():
+    return '-'.join(''.join(secrets.choice(_ALPHABET) for _ in range(4)) for _ in range(4))
+
+
+def yearly_status():
+    con = db.get()
+    y = str(this_year())
+    u = con.execute("SELECT * FROM users WHERE username=? AND kind='yearly'", (y,)).fetchone()
+    return dict(enabled=db.setting('yearly_enabled') == '1', username=y, user=u,
+                password=db.setting('yearly_password') if u else None, until=f'31 December {y}',
+                sessions=con.execute('SELECT count(*) FROM sessions WHERE user_id=? AND expires_at>?',
+                                     (u['id'], now())).fetchone()[0] if u else 0)
+
+
+def yearly_tick(force=False):
+    """Make the yearly accounts match the year and the on/off setting. Cheap after the first call each year."""
+    global _year_checked
+    y = this_year()
+    if _year_checked == y and not force:
+        return
+    _year_checked = y
+    con = db.get()
+    on = db.setting('yearly_enabled') == '1'
+    keep = str(y) if on else None
+    for o in con.execute("SELECT id, username FROM users WHERE kind='yearly' AND disabled=0").fetchall():
+        if o['username'] != keep:
+            with db.tx() as c:
+                c.execute('UPDATE users SET disabled=1 WHERE id=?', (o['id'],))
+            end_sessions(o['id'])
+    if not on:
+        return
+    cur = con.execute('SELECT * FROM users WHERE username=?', (keep,)).fetchone()
+    if cur and cur['kind'] != 'yearly':
+        log.error('Yearly subscription: a normal account is already named %s; rename it to free the name.', keep)
+        return
+    if not cur:
+        pw = new_shared_password()
+        with db.tx() as c:
+            c.execute("INSERT INTO users(username,pw_hash,role,created_at,kind) VALUES (?,?,'reader',?,'yearly')",
+                      (keep, ph.hash(pw), now()))
+            c.execute("INSERT INTO settings(key,value) VALUES ('yearly_password',?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (pw,))
+        log.warning('Yearly subscription: account %s created with a new password (see Settings › Accounts).', keep)
+    elif cur['disabled']:
+        with db.tx() as c:
+            c.execute('UPDATE users SET disabled=0 WHERE id=?', (cur['id'],))
+
+
+def yearly_set(enabled):
+    db.set_setting('yearly_enabled', '1' if enabled else '0')
+    yearly_tick(force=True)
+
+
+def yearly_new_password():
+    st = yearly_status()
+    if not st['user']:
+        raise ValueError('the yearly subscription is off')
+    pw = new_shared_password()
+    with db.tx() as c:
+        c.execute('UPDATE users SET pw_hash=? WHERE id=?', (ph.hash(pw), st['user']['id']))
+        c.execute("INSERT INTO settings(key,value) VALUES ('yearly_password',?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (pw,))
+    end_sessions(st['user']['id'])
