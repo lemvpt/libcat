@@ -27,7 +27,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         """The settings navigation: (group label, [(section, label, href, count)])."""
         return [
             (None, [('index', 'Overview', '/settings', None)]),
-            ('Catalog', [('catalog', 'Find and add', '/settings/catalog', None),
+            ('Catalog', [('catalog', 'Add record', '/settings/catalog', None),
                          ('review', 'Review queue', '/settings/review', c['review']),
                          ('unlinked', 'Unlinked files', '/settings/unlinked', c['unlinked']),
                          ('missing', 'Missing files', '/settings/missing', c['missing']),

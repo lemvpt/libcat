@@ -27,7 +27,7 @@
         <input name="name" type="text" value="{{ t.name }}" aria-label="Tag name">
         <a class="faint" href="/?tag={{ t.id }}">{{ t.n }} {{ 'record' if t.n == 1 else 'records' }}</a>
         <span class="acts"><button class="btn small ghost" name="action" value="rename">Rename</button>
-        <button class="btn small danger" name="action" value="delete">Delete</button></span>
+        <button class="btn small danger icon" name="action" value="delete" aria-label="Delete tag {{ t.name }}" title="Delete tag" data-confirm-btn="Delete the tag {{ t.name }}?"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5M11.5 8.5v5"/></svg></button></span>
       </form>
     </div>
     {% endfor %}

@@ -1,19 +1,7 @@
 {% extends 'settings/_layout.html' %}
-{% block heading %}Find and add{% endblock %}
+{% block heading %}Add record{% endblock %}
 {% block body %}
-<section class="sec" id="find">
-  <h2>Find a record</h2>
-  <p>Searches as an administrator include hidden records. The <a href="/search">advanced search</a> also filters by catalog status.</p>
-  <form class="inline" action="/" method="get" role="search">
-    <label class="sr-only" for="fq">Search the catalog</label>
-    <input id="fq" name="q" type="search" placeholder="Title, author, DOI, file name…" style="min-width:min(320px,100%)">
-    <button class="btn small" type="submit">Find</button>
-  </form>
-  <div class="inline"><a class="btn small ghost" href="/?vis=hidden">Hidden records</a><a class="btn small ghost" href="/?missing=1">Records with missing files</a><a class="btn small ghost" href="/?nofile=1">Records without a file</a></div>
-</section>
-
 <section class="sec" id="add">
-  <h2>Add a record</h2>
   <p>Creates an empty record and opens it in edit mode. To make records from files already in the library, use <a href="/settings/unlinked">Unlinked files</a>, or attach a file from a record's edit view.</p>
   <form class="inline" method="post" action="/new">
     <input type="hidden" name="csrf" value="{{ csrf }}">

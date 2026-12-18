@@ -759,6 +759,17 @@ def works_csv_rows(ids=None, admin=True):
                w['pfile'], w['notes']]
 
 
+ADMIN_ONLY_COLS = ('citekey', 'date_added', 'notes', 'visibility', 'needs_review')
+
+
+def reader_cols(request, header, rows):
+    """Readers' CSV leaves out the columns only administrators see on a record."""
+    if is_admin(request):
+        return header, rows
+    keep = [i for i, c in enumerate(header) if c not in ADMIN_ONLY_COLS]
+    return [header[i] for i in keep], ([r[i] for i in keep] for r in rows)
+
+
 def csv_response(header, rows, name):
     buf = io.StringIO()
     wr = csv.writer(buf)
@@ -771,14 +782,14 @@ def csv_response(header, rows, name):
 @app.get('/export/works.csv')
 def export_works(request: Request):
     no_shared(request)
-    return csv_response(WORK_COLS, works_csv_rows(admin=is_admin(request)), 'works.csv')
+    return csv_response(*reader_cols(request, WORK_COLS, works_csv_rows(admin=is_admin(request))), 'works.csv')
 
 
 @app.get('/export/results.csv')
 def export_results(request: Request):
     no_shared(request)
     p = params_of(request)
-    return csv_response(WORK_COLS, works_csv_rows(search.ids(p, is_admin(request)), admin=is_admin(request)), 'search-results.csv')
+    return csv_response(*reader_cols(request, WORK_COLS, works_csv_rows(search.ids(p, is_admin(request)), admin=is_admin(request))), 'search-results.csv')
 
 
 @app.get('/export/files.csv')

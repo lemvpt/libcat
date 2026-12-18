@@ -5,7 +5,7 @@
   <p>All fields are optional and combine with AND. Accents are ignored; use “quotes” for a phrase and -word to exclude.</p></header>
 <form class="form adv" method="get" action="/">
   <div class="field w6 adv-main"><label for="q">Search</label>
-    <div class="adv-q"><input id="q" name="q" type="search" placeholder="Words in the title, authors, keywords, notes or the text of the first pages" autofocus><button class="btn" type="submit">Search</button></div>
+    <div class="adv-q"><input id="q" name="q" type="search" placeholder="Words in the title, authors, keywords{% if admin %}, notes{% endif %} or the text of the first pages" autofocus><button class="btn" type="submit">Search</button></div>
     <span class="inline"><label class="check"><input type="radio" name="in" value="" checked> Everything, including document text</label>
     <label class="check"><input type="radio" name="in" value="meta"> Catalog data only</label></span></div>
 

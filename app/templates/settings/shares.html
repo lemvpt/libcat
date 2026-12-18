@@ -2,12 +2,10 @@
 {% block heading %}Share links{% endblock %}
 {% block body %}
 <section class="sec">
-  <div class="listbar">
-    <p>A share link lets anyone who has it download one file without signing in, until it expires or you revoke it. Make one with the share icon next to a file on a public record. Links are shown only when they are made; hidden records cannot be shared.</p>
-    <form class="ctl-row" method="post" action="/settings/shares"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="sd" class="faint small nw">Links last</label><input id="sd" name="days" type="number" min="1" max="365" value="{{ days }}" style="width:76px"><span class="faint small">days</span>
-      <button class="btn small ghost" name="action" value="days">Set</button></form>
-  </div>
+  <p>A share link lets anyone who has it download one file without signing in, until it expires or you revoke it. Make one with the share icon next to a file on a public record. Links are shown only when they are made; hidden records cannot be shared.</p>
+  <form class="ctl-row" method="post" action="/settings/shares" style="margin-bottom:var(--s3)"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="sd" class="small">New links last</label><input id="sd" name="days" type="number" min="1" max="365" value="{{ days }}" style="width:76px"><span class="small">days</span>
+    <button class="btn small ghost" name="action" value="days">Set</button></form>
   {% if shares %}
   <div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>Record and file</th><th>Made</th><th>Expires</th><th class="num">Downloads</th><th>Last download</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>

@@ -507,3 +507,33 @@ code.big{white-space:nowrap}
 .share-out input{flex:1 1 280px;height:var(--ctl-s);font-size:13px;padding:0 8px}
 .file > .share-out{grid-column:1 / -1;margin-top:0}
 .tbl-wrap{position:relative}     /* keeps visually hidden labels inside the scroll area */
+/* accounts: smaller controls, action groups wrap instead of scrolling */
+.tbl.users{--ctl-s:28px}
+.tbl.users :is(select,input,.btn){font-size:13px}
+.tbl.users input[type=password]{width:130px}
+.tbl.users .ctl-row{flex-wrap:wrap}
+.tbl.users td,.tbl.users th{padding-right:10px}
+.tbl.users td.acts-cell{width:1%}
+.ctl-row.wrap{flex-wrap:wrap}
+.tbl.users .ctl-row.end{min-width:100px}
+.btn.icon{padding:0;width:var(--ctl-s);flex:none}
+.btn.icon svg{width:16px;height:16px}
+/* maintenance */
+.job-main{display:flex;gap:var(--s3);align-items:center;padding:var(--s3);margin:var(--s2) 0 var(--s3);border:1px solid var(--accent);border-radius:var(--r);background:var(--soft)}
+.job-main .btn{min-width:150px}
+.job-main p{margin:0}
+.job-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--hair)}
+.job-list li{display:grid;grid-template-columns:190px 1fr;gap:var(--s3);align-items:center;padding:var(--s3) 0;border-bottom:1px solid var(--hair)}
+.job-list p{margin:0}
+.job-list .btn{width:100%}
+@media (max-width:620px){.job-main{flex-direction:column;align-items:stretch}.job-list li{grid-template-columns:1fr;gap:var(--s1)}.job-list .btn{width:auto;justify-self:start}}
+@media (max-width:1000px){
+  .tbl.users thead{display:none}
+  .tbl.users,.tbl.users tbody,.tbl.users tr,.tbl.users td{display:block;width:auto}
+  .tbl.users tr{border-bottom:1px solid var(--hair);padding:8px 0}
+  .tbl.users td{border:0;padding:3px 0;display:flex;gap:10px;align-items:center;min-height:32px}
+  .tbl.users td::before{content:attr(data-label);flex:0 0 96px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+  .tbl.users td.num{text-align:left}
+  .tbl.users td.acts-cell{width:auto}
+  .tbl.users .ctl-row.end{justify-content:flex-start}
+}

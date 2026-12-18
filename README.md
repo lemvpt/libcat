@@ -123,7 +123,7 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
 - **Export:** *Export or delete…* above a filtered list exports exactly those results. Settings › Export offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
 - **Settings:**
   - Settings has its own side navigation, one task per page.
-  - **Catalog:** find and add records; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance jobs (scan, covers, themes, search index, CSV); the BIN.
+  - **Catalog:** add a record; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance (scan, covers, themes, search index, CSV, and shortcuts to hidden records, records with missing files and records without a file); share links; the BIN.
   - **Classification:** **author names** (finds the same person spelled in different ways and merges the spellings), themes and tags.
   - **Users:** accounts, adding a user, failed sign-ins, and the **yearly subscription** (below).
   - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options.

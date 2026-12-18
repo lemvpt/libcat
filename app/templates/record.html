@@ -18,7 +18,7 @@
     {% with w=cw, cls='' %}{% include '_cover.html' %}{% endwith %}
     {% if primary and not editing %}
     <div class="actions">
-      {% if viewable.get(primary.filetype) %}<a class="btn" href="/read/{{ primary.id }}">Read {{ primary.filetype|upper }}</a>{% endif %}
+      {% if viewable.get(primary.filetype) %}<a class="btn" href="/read/{{ primary.id }}" target="_blank" rel="noopener">Read {{ primary.filetype|upper }}</a>{% endif %}
       <a class="btn ghost" href="/f/{{ primary.id }}?dl=1">Download</a>
     </div>
     {% endif %}
@@ -55,14 +55,13 @@
           </div>
           <div class="acts">
             {% if not (primary and f.id == primary.id) %}
-            {% if viewable.get(f.filetype) %}<a class="btn small ghost" href="/read/{{ f.id }}">Read</a>{% endif %}
+            {% if viewable.get(f.filetype) %}<a class="btn small ghost" href="/read/{{ f.id }}" target="_blank" rel="noopener">Read</a>{% endif %}
             <a class="btn small ghost" href="/f/{{ f.id }}?dl=1">Download</a>
             {% endif %}
             {% if admin and w.visibility == 'public' and not f.missing %}
             <form class="share-form" method="post" action="/share"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}">
               <button class="icon-btn copy-btn" type="submit" aria-label="Make a public download link" title="Make a public download link (copied to the clipboard)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14.5" cy="4.5" r="2.2"/><circle cx="5.5" cy="10" r="2.2"/><circle cx="14.5" cy="15.5" r="2.2"/><path d="M7.4 8.9l5.2-3.2M7.4 11.1l5.2 3.2"/></svg></button></form>
             {% endif %}
-            <button class="icon-btn copy-btn" type="button" data-copy-text="{{ f.path }}" aria-label="Copy file location" title="Copy the location, relative to the library folder"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7"/></svg></button>
           </div>
         </li>
         {% endfor %}
@@ -81,12 +80,12 @@
         {% if w.language %}<dt>Language</dt><dd><a href="/?lang={{ w.language }}">{{ w.language }}</a></dd>{% endif %}
         {% if w.doi %}<dt>DOI</dt><dd><a href="https://doi.org/{{ w.doi }}" rel="noreferrer">{{ w.doi }}</a></dd>{% endif %}
         {% if w.isbn %}<dt>ISBN</dt><dd>{{ w.isbn }}</dd>{% endif %}
-        <dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
-        <dt>Cite key</dt><dd>{{ w.citekey }}</dd>
+        {% if admin %}<dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
+        <dt>Cite key</dt><dd>{{ w.citekey }}</dd>{% endif %}
         {% if themes %}<dt>Themes</dt><dd><span class="taglist">{% for t in themes %}<a class="chip" href="/?theme={{ t.id }}">{{ t.label }}</a>{% endfor %}</span></dd>{% endif %}
         {% if tags %}<dt>Tags</dt><dd><span class="taglist">{% for t in tags %}<a class="chip" href="/?tag={{ t.id }}">#{{ t.name }}</a>{% endfor %}</span></dd>{% endif %}
         {% set kws = jl(w.keywords) %}{% if kws %}<dt>Keywords</dt><dd>{% for k in kws %}<a href="/?kw={{ k|urlencode }}">{{ k }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
-        {% if w.notes %}<dt>Notes</dt><dd>{{ w.notes }}</dd>{% endif %}
+        {% if admin and w.notes %}<dt>Notes</dt><dd>{{ w.notes }}</dd>{% endif %}
       </dl>
     </section>
 

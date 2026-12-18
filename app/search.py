@@ -75,7 +75,7 @@ def build(params, is_admin, count_only=False):
         joins.append('JOIN works_fts ON works_fts.rowid=w.id')
         where.append('works_fts MATCH ?'); args.append(' AND '.join(f'({e})' for e in match_exprs))
 
-    for field, col in (('publisher', 'w.publisher'), ('container', 'w.container'), ('notes', 'w.notes')):
+    for field, col in (('publisher', 'w.publisher'), ('container', 'w.container')) + ((('notes', 'w.notes'),) if is_admin else ()):
         v = (params.get(field) or '').strip()
         if v:
             where.append(f'{col} LIKE ?'); args.append(f'%{v}%')
