@@ -108,7 +108,7 @@ def author_groups(con, include_hidden=True, use_cache=True):
     dict(key, names=[(name, n)], suggested). Ignored groups (settings 'author_ignore') are left out."""
     if use_cache and _cache['groups'] is not None and _cache['admin'] == include_hidden and time.time() - _cache['t'] < 60:
         return _cache['groups']
-    vis = '' if include_hidden else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if include_hidden else "AND w.visibility='public'"
     counts = {r[0]: r[1] for r in con.execute(f'''SELECT trim(j.value), count(DISTINCT w.id) FROM works w, json_each(w.authors) j
         WHERE trim(j.value) <> '' {vis} GROUP BY trim(j.value)''')}
     fams = {}       # folded family -> [(name, given tokens)]

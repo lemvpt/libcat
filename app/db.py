@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS app_log (id INTEGER PRIMARY KEY, at TEXT, level TEXT,
 CREATE TABLE IF NOT EXISTS removed_files (id INTEGER PRIMARY KEY, path TEXT, name TEXT, top_folder TEXT,
   sha256 TEXT, size INTEGER, date_added TEXT, kept_path TEXT, reason TEXT, moved_to TEXT, removed_at TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS imports (id INTEGER PRIMARY KEY, work_id INTEGER, file_id INTEGER, source TEXT, state TEXT,
+  orig_name TEXT, created_by TEXT, created_at TEXT, finished_at TEXT, confidence REAL, warnings TEXT DEFAULT '[]',
+  details TEXT DEFAULT '{}', message TEXT);
+CREATE TABLE IF NOT EXISTS http_cache (url TEXT PRIMARY KEY, status INTEGER, body TEXT, fetched_at TEXT);
 CREATE TABLE IF NOT EXISTS shares (id INTEGER PRIMARY KEY, token_hash TEXT UNIQUE, file_id INTEGER, work_id INTEGER,
   created_by TEXT, created_at TEXT, expires_at TEXT, revoked INTEGER DEFAULT 0, downloads INTEGER DEFAULT 0, last_at TEXT);
 CREATE INDEX IF NOT EXISTS works_year ON works(year);
@@ -85,11 +89,13 @@ def init():
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     config.COVERS_DIR.mkdir(parents=True, exist_ok=True)
     config.CSV_DIR.mkdir(parents=True, exist_ok=True)
+    config.STAGING_DIR.mkdir(parents=True, exist_ok=True)
+    config.TMP_DIR.mkdir(parents=True, exist_ok=True)
     con = connect()
     con.executescript(SCHEMA)
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
-                              ('users', 'kind', "TEXT DEFAULT ''")]:
+                              ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:
             con.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')

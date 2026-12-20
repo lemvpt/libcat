@@ -1,7 +1,7 @@
 """Exercise the write paths against a DEV instance whose LIBRARY_ROOT is a throwaway copy.
 python tests/write_flow.py http://127.0.0.1:8181 USER PASSWORD DB_PATH LIBRARY_ROOT
 Never point this at the real library: it renames, bins and deletes files."""
-import os, re, sqlite3, sys, time, urllib.parse, urllib.request, http.cookiejar
+import json, os, re, sqlite3, sys, time, urllib.parse, urllib.request, http.cookiejar
 
 base, user, pw, dbp, lib = sys.argv[1].rstrip('/'), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 assert 'scratchpad' in lib or 'test' in lib, 'refusing: LIBRARY_ROOT does not look like a test copy'
@@ -24,6 +24,27 @@ def check(name, cond, info=''):
     print('ok  ' if cond else 'FAIL', name, info if not cond else '')
     if not cond:
         fails.append(name)
+
+
+def import_unlinked(file_id, rename):
+    """Unlinked file -> Imports (analysis) -> approve. Returns the record id."""
+    data = {'csrf': csrf, 'action': 'records', 'file': [str(file_id)]}
+    if rename:
+        data['rename'] = '1'
+    req('/settings/catalog/unlinked', data)
+    imp = db.execute('SELECT i.id, i.work_id FROM imports i WHERE i.file_id=?', (file_id,)).fetchone()
+    if not imp:
+        return None
+    for _ in range(120):
+        if db.execute('SELECT state FROM imports WHERE id=?', (imp['id'],)).fetchone()[0] in ('ready', 'error'):
+            break
+        time.sleep(1)
+    req('/settings/imports', {'csrf': csrf, 'action': 'approve', 'id': str(imp['id'])})
+    for _ in range(60):
+        if not db.execute('SELECT 1 FROM imports WHERE id=?', (imp['id'],)).fetchone():
+            break
+        time.sleep(0.5)
+    return imp['work_id']
 
 
 req('/login', {'username': user, 'password': pw, 'next': '/'})
@@ -75,9 +96,11 @@ for _ in range(60):
 nf = db.execute('SELECT id FROM files WHERE path=?', (new,)).fetchone()
 check('scan found restored file as unlinked', bool(nf), s)
 if nf:
-    req('/settings/catalog/unlinked', {'csrf': csrf, 'action': 'records', 'file': [str(nf[0])]})
+    import_unlinked(nf[0], rename=False)
     w2 = db.execute('SELECT w.* FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=?', (nf[0],)).fetchone()
-    check('record created from file, title parsed', w2 is not None and w2['title'].startswith(STAMP) and w2['year'] == 2001, dict(w2) if w2 else None)
+    check('record created from file, title parsed', w2 is not None and w2['title'].startswith(STAMP) and w2['year'] == 2001
+          and w2['visibility'] == 'public', dict(w2) if w2 else None)
+    check('unticked rename keeps the file in place', db.execute('SELECT path FROM files WHERE id=?', (nf[0],)).fetchone()[0] == new)
 
 # 5. a moved file is followed by the scan
 f3 = db.execute("SELECT f.id, f.path FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE f.path LIKE '03 %' LIMIT 1").fetchone()
@@ -161,16 +184,17 @@ for _ in range(60):
 nf = db.execute('SELECT id FROM files WHERE path=?', (odd,)).fetchone()
 check('scan found odd file', bool(nf))
 if nf:
-    req('/settings/catalog/unlinked', {'csrf': csrf, 'action': 'records', 'rename': '1', 'file': [str(nf[0])]})
+    import_unlinked(nf[0], rename=True)
     p2 = db.execute('SELECT path FROM files WHERE id=?', (nf[0],)).fetchone()[0]
-    check('new record renamed file to standard', p2 == f'Unsorted test/scan_{STAMP} odd name - n.d.pdf' and os.path.exists(os.path.join(lib, p2)), p2)
+    check('approved import moved the file to its subject folder', not p2.startswith('Unsorted test/') and os.path.exists(os.path.join(lib, p2))
+          and not os.path.exists(os.path.join(lib, odd)), p2)
     w3 = db.execute('SELECT work_id FROM work_files WHERE file_id=?', (nf[0],)).fetchone()[0]
     st, _, b = req('/settings/review', {'csrf': csrf, 'action': 'save', 'rename': '1', 'w': [str(w3)], f'title_{w3}': f'Reviewed {STAMP}',
                                          f'authors_{w3}': 'Tester, Ann; Other, Bob', f'year_{w3}': '1999', f'type_{w3}': 'book', f'form_{w3}': 'non-fiction'})
     r3 = db.execute('SELECT * FROM works WHERE id=?', (w3,)).fetchone()
     check('review saved and cleared', r3['needs_review'] == 0 and r3['year'] == 1999 and json.loads(r3['authors']) == ['Tester, Ann', 'Other, Bob'], dict(r3))
     p3 = db.execute('SELECT path FROM files WHERE id=?', (nf[0],)).fetchone()[0]
-    check('review renamed file', p3 == f'Unsorted test/Tester & Other - 1999 - Reviewed {STAMP}.pdf' and os.path.exists(os.path.join(lib, p3)), p3)
+    check('review renamed file', os.path.basename(p3).startswith(f'Tester & Other - 1999 - Reviewed {STAMP}') and os.path.exists(os.path.join(lib, p3)), p3)
     if w2:
         db.execute('UPDATE works SET authors=? WHERE id=?', (json.dumps(['Ann Tester']), w2['id'])); db.commit()
         page = req('/settings/authors?q=tester')[2]
@@ -227,6 +251,86 @@ if hf:
 sid = db.execute('SELECT max(id) FROM shares').fetchone()[0]
 req('/settings/shares', {'csrf': csrf, 'action': 'revoke', 'id': sid})
 check('revoked link refused', anon_get(spath)[0] == 410)
+
+# 15. imports: upload in pieces, analysis, pending records hidden everywhere, approve into the library, reject to the BIN
+def wait_imports(ids, states=('ready', 'error', 'refused'), timeout=120):
+    t = time.time()
+    while time.time() - t < timeout:
+        rows = db.execute(f"SELECT id, state FROM imports WHERE id IN ({','.join(map(str, ids)) or 0})").fetchall()
+        if all(r['state'] in states for r in rows):
+            return rows
+        time.sleep(1)
+    return rows
+def upload(name, data, chunk=40):
+    hx = {'X-CSRF': csrf, 'Content-Type': 'application/json'}
+    r = op.open(urllib.request.Request(base + '/upload/start', data=json.dumps({'name': name, 'size': len(data)}).encode(), headers=hx))
+    uid, off = json.loads(r.read())['id'], 0
+    while off < len(data):
+        r = op.open(urllib.request.Request(f'{base}/upload/{uid}/chunk?offset={off}', data=data[off:off + chunk],
+                                           headers={'X-CSRF': csrf, 'Content-Type': 'application/octet-stream'}))
+        off = json.loads(r.read())['have']
+    return json.loads(op.open(urllib.request.Request(f'{base}/upload/{uid}/finish', data=b'{}', headers=hx)).read())['work']
+tag = str(int(time.time()))[-6:]
+body = f'Zylophant studies {tag}\nA note on curating unusual design archives and their methods.\n'.encode() * 3
+w_up = upload(f'Testauthor - 2020 - Zylophant Studies {tag}.txt', body)
+try:
+    upload('tool.exe', b'MZ' + b'0' * 10); check('exe refused at upload', False)
+except urllib.error.HTTPError as e:
+    check('exe refused at upload', e.code == 400)
+try:
+    op.open(urllib.request.Request(base + '/upload/start', data=b'{"name":"a.pdf","size":3}', headers={'X-CSRF': 'bad', 'Content-Type': 'application/json'}))
+    check('upload needs csrf', False)
+except urllib.error.HTTPError as e:
+    check('upload needs csrf', e.code == 403)
+# import folder: a file in LIBRARY/_IMPORT; the scan must not catalogue it
+os.makedirs(os.path.join(lib, '_IMPORT'), exist_ok=True)
+fpath = os.path.join(lib, '_IMPORT', f'Folderauthor - 2019 - Quillwort Methods {tag}.txt')
+open(fpath, 'wb').write(f'Quillwort methods {tag}\n'.encode() * 20)
+req('/settings/imports', {'csrf': csrf, 'action': 'folder'})
+imp_ids = [r[0] for r in db.execute('SELECT id FROM imports WHERE work_id=? OR orig_name LIKE ?', (w_up, f'%Quillwort Methods {tag}%'))]
+check('upload and import folder queued', len(imp_ids) == 2, imp_ids)
+rows = wait_imports(imp_ids)
+check('imports analysed', all(r['state'] == 'ready' for r in rows), [tuple(r) for r in rows])
+wr = db.execute('SELECT * FROM works WHERE id=?', (w_up,)).fetchone()
+check('analysis read the file name', wr['visibility'] == 'pending' and wr['year'] == 2020 and 'Testauthor' in wr['authors'], dict(wr))
+st, _, page = req(f'/?q=Zylophant')
+check('pending record not in admin search', f'/w/{w_up}"' not in page)
+check('pending record listed with vis=pending', f'/w/{w_up}"' in req('/?vis=pending')[2])
+check('pending record not in CSV', f'Zylophant Studies {tag}' not in req('/export/works.csv')[2])
+op3 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+rpw3 = 'imp-reader-' + tag + 'x'
+req('/settings/users', {'csrf': csrf, 'action': 'add', 'username': 'testimp', 'password': rpw3, 'role': 'reader'})
+op3.open(urllib.request.Request(base + '/login', data=urllib.parse.urlencode({'username': 'testimp', 'password': rpw3}).encode()))
+def get3(path):
+    try:
+        return op3.open(base + path).status
+    except urllib.error.HTTPError as e:
+        return e.code
+fid_up = db.execute('SELECT file_id FROM work_files WHERE work_id=?', (w_up,)).fetchone()[0]
+check('reader blocked from pending record and file', get3(f'/w/{w_up}') == 404 and get3(f'/f/{fid_up}') in (403, 404))
+uid3 = db.execute("SELECT id FROM users WHERE username='testimp'").fetchone()[0]
+req('/settings/users', {'csrf': csrf, 'action': 'delete', 'id': str(uid3)})
+scan_before = db.execute("SELECT count(*) FROM files WHERE path LIKE '_IMPORT/%'").fetchone()[0]
+req('/settings/catalog/job', {'csrf': csrf, 'job': 'scan'}); time.sleep(4)
+check('scan leaves _IMPORT to the importer', db.execute("SELECT count(*) FROM files WHERE path LIKE '_IMPORT/%'").fetchone()[0] == scan_before)
+check('share refused for pending', req('/share', {'csrf': csrf, 'file_id': fid_up})[0] in (400, 404))
+# approve the upload, reject the folder file
+i_up = db.execute('SELECT id FROM imports WHERE work_id=?', (w_up,)).fetchone()[0]
+i_fo = [i for i in imp_ids if i != i_up][0]
+req('/settings/imports', {'csrf': csrf, 'action': 'approve', 'id': str(i_up)})
+req('/settings/imports', {'csrf': csrf, 'action': 'reject', 'id': str(i_fo)})
+t = time.time()
+while db.execute(f'SELECT count(*) FROM imports WHERE id IN ({i_up},{i_fo})').fetchone()[0] and time.time() - t < 30:
+    time.sleep(0.5)
+fr = db.execute('SELECT f.path FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE wf.work_id=?', (w_up,)).fetchone()
+wr = db.execute('SELECT visibility FROM works WHERE id=?', (w_up,)).fetchone()
+check('approved: public, in its folder, standard name', wr['visibility'] == 'public' and fr['path'].endswith(f'Testauthor - 2020 - Zylophant Studies {tag}.txt')
+      and not fr['path'].startswith('@staging') and os.path.exists(os.path.join(lib, fr['path'])), fr['path'])
+check('rejected: file in the BIN', not os.path.exists(fpath) and os.path.exists(os.path.join(lib, '_BIN', 'rejected imports', os.path.basename(fpath))))
+check('staging folder emptied', not [d for d in os.listdir(os.path.join(os.path.dirname(dbp), 'incoming')) if
+                                     os.path.exists(os.path.join(os.path.dirname(dbp), 'incoming', d, f'Testauthor - 2020 - Zylophant Studies {tag}.txt'))])
+# clean up the approved test record (file to the BIN)
+req(f'/w/{w_up}/delete', {'csrf': csrf, 'with_files': '1'})
 
 print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)

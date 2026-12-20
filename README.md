@@ -123,11 +123,11 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
 - **Export:** *Export or delete…* above a filtered list exports exactly those results. Settings › Export offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
 - **Settings:**
   - Settings has its own side navigation, one task per page.
-  - **Catalog:** add a record; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance (scan, covers, themes, search index, CSV, and shortcuts to hidden records, records with missing files and records without a file); share links; the BIN.
+  - **Catalog:** add records (upload files, process the import folder, or make an empty record); **imports** waiting for approval; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance (scan, covers, themes, search index, CSV, and shortcuts to hidden records, records with missing files and records without a file); share links; the BIN.
   - **Classification:** **author names** (finds the same person spelled in different ways and merges the spellings), themes and tags.
   - **Users:** accounts, adding a user, failed sign-ins, and the **yearly subscription** (below).
   - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options.
-  - Making records from unlinked files renames those files to the standard name, *Author - Year - Title*, in the same folder (you can untick this).
+  - Making records from unlinked files runs the same analysis as uploads (below); when approved, the files move to their subject folder with the standard name (you can untick this to leave them where they are).
 
 Readers can browse and read but cannot see hidden (personal) records. Admins can see everything and edit.
 
@@ -135,7 +135,25 @@ Readers can browse and read but cannot see hidden (personal) records. Admins can
 
 **Yearly subscription.** Settings › Accounts can turn on one shared reader login for many people. Its username is the current year (`2026`), and the password is shown there with a copy button and a **Generate new password** button (which signs everyone out of it). On 1 January the old year's login is disabled and the new year's is created with a new password. The switch happens at midnight on the container's clock (UTC), which in winter is also midnight in Lisbon. The shared login is a reader that also cannot change its password or download the CSV exports. Four-digit usernames are reserved for it.
 
-New files dropped into the library appear after **Settings › Maintenance › Scan library**, listed under *Unlinked files*. From there you can create records for them or attach them to existing records. Files moved outside the site are followed by name and size.
+**Adding files.** Settings › Add records has three ways in, all ending in **Settings › Imports**:
+- **Upload:** drop files on the page or browse for them. Files are sent in pieces of 16 MB, so files larger than Cloudflare's 100 MB request limit work too (up to `UPLOAD_MAX_MB`). Uploads wait in `data/incoming/`, outside the library, until approved.
+- **Import folder:** put files in the library folder `_IMPORT` (e.g. through the synced library) and press *Process import folder*. Best for many or very large files. The scan never catalogues `_IMPORT`.
+- **Unlinked files:** *Create a record for each* sends them through the same steps.
+
+Each file is analysed in the background, one at a time:
+- the file type is checked against its contents (programs, plain zip archives and damaged files are refused);
+- exact copies (checksum) of library files or other imports, and probable duplicates (same DOI, same ISBN, or nearly the same title and author) are flagged in red;
+- details come from EPUB metadata, the file name when it follows *Author - Year - Title*, PDF properties, and the first pages' text; scanned PDFs are read with OCR (Tesseract, English and Portuguese);
+- a DOI or ISBN on the first pages is looked up at Crossref, Open Library or Google Books, and the result is used only if its title matches the document. Only the identifier is sent;
+- themes come from the existing theme keyword lists, tags reuse existing tags, series are matched to existing ones (“Vol. 2”, “#57”, EPUB series); likely personal documents (invoices, certificates…) are proposed as hidden in *90 Personal*.
+
+Imports are invisible to readers and left out of lists, counts, exports, author suggestions and share links. On the Imports page each row shows the proposed record, a confidence and the warnings, with **Approve**, **Edit** and **Reject**; a probable duplicate can instead be **added as another version** of the existing record. **Approve all** leaves out duplicates and analyses below 50 %. Approving moves the file into its subject folder (or its series' folder) under the standard name; rejecting moves it to `_BIN/rejected imports/`.
+
+**Fill from reference.** In a record's edit view (imports, records in review, records without DOI/ISBN), paste a DOI, an ISBN or an APA 7 reference and press *Look up*. The fields found are shown next to the current ones; *Fill empty fields* or *Replace ticked fields* fills the form, and nothing is saved until you press Save (or *Save and approve* for an import).
+
+**OCR for scans.** Settings › Maintenance › *Read scanned PDFs (OCR)* reads the first pages of PDFs without text, so they can be found by search. It takes about 10–20 seconds per file and does not change the files.
+
+Files dropped straight into the library still appear after **Settings › Maintenance › Scan library**, under *Unlinked files*. Files moved outside the site are followed by name and size.
 
 ---
 
@@ -182,6 +200,8 @@ Logs: `docker compose logs -f libcat`. Warnings and errors are also shown in Set
 | `MEM_LIMIT` | 512m | upper memory limit for the container |
 | `COOKIE_SECURE` | 1 | `0` only for plain-http local testing |
 | `SESSION_DAYS` | 30 | how long a sign-in lasts |
+| `UPLOAD_MAX_MB` | 2048 | largest file accepted by upload |
+| `IMPORT_NAME` | _IMPORT | library folder for files to import |
 
 Sign-in is rate-limited:
 - 5 failed attempts per user and address, or 20 per address, within 15 minutes;

@@ -1,0 +1,58 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Imports{% endblock %}
+{% block body %}
+<section class="sec imports" {% if busy %}data-busy="{{ busy }}"{% endif %}>
+  <div class="listbar">
+    <p>New records wait here until approved. Readers don't see them, and they are left out of lists, counts and exports. Approving moves the file into its subject folder with the standard name; rejecting moves it to the BIN.</p>
+    <a class="btn small ghost" href="/settings/catalog">Add files</a>
+  </div>
+  {% if busy %}<p class="muted" role="status">Working on {{ busy }} file{{ '' if busy == 1 else 's' }}… this page updates by itself.</p>{% endif %}
+  {% if rows %}
+  <form method="post" action="/settings/imports" id="imp-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <ul class="imp-list">
+    {% for r in rows %}
+      <li class="imp {{ 'has-prob' if r.problems }} st-{{ r.state }}">
+        <input type="checkbox" name="id" value="{{ r.id }}" class="imp-cb" aria-label="Select {{ r.title }}" {% if r.state not in ('ready', 'error', 'refused') %}disabled{% endif %}>
+        <a class="imp-cover" href="/w/{{ r.work_id }}">{% if r.fid and r.filetype in ('pdf', 'epub', 'cbz', 'cbr', 'jpg', 'png') and r.state not in ('queued', 'analysing') %}<img src="/cover/{{ r.fid }}" alt="" loading="lazy">{% endif %}</a>
+        <div class="imp-main">
+          <p class="imp-title"><a href="/w/{{ r.work_id }}">{{ r.title or r.orig_name }}</a>{% if r.subtitle %} <span class="muted">· {{ r.subtitle }}</span>{% endif %}</p>
+          <p class="imp-meta">{% for a in r.authors %}{{ display_name(a) }}{% if not loop.last %}, {% endif %}{% else %}no author{% endfor %} · {{ r.year or 'n.d.' }} · {{ r.type }}{% if r.series_name %} · {{ r.series_name }}{% if r.series_index %} #{{ r.series_index }}{% endif %}{% endif %}
+            · {{ (r.area ~ ' ' ~ areas[r.area]) if r.area in areas else '99 Unsorted' }}{% if r.vis_after == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</p>
+          <p class="imp-meta faint">{{ r.themes or 'no themes' }} · {{ r.filetype }} {{ human_size(r.size) }} · {{ r.orig_name }}{% if r.details.ocr %} · OCR{% endif %}</p>
+          {% if r.state in ('queued', 'analysing', 'approve', 'approving', 'reject', 'rejecting', 'attach', 'attaching') %}<p class="imp-state">{{ {'queued': 'waiting to be analysed', 'analysing': 'analysing…', 'approve': 'approved, waiting to move', 'approving': 'moving into the library…', 'reject': 'rejected, waiting to move', 'rejecting': 'moving to the BIN…', 'attach': 'waiting to be added', 'attaching': 'adding to the record…'}[r.state] }}</p>{% endif %}
+          {% if r.state in ('error', 'refused') %}<p class="bad">{{ 'Refused: ' if r.state == 'refused' }}{{ r.message }}</p>{% endif %}
+          {% if r.problems or r.notes %}<ul class="imp-warn">{% for x in r.problems %}<li class="bad">{{ x }}</li>{% endfor %}{% for x in r.notes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+        <div class="imp-side">
+          {% if r.confidence is not none %}<span class="conf conf-{{ 'hi' if r.confidence >= 0.75 else 'mid' if r.confidence >= 0.5 else 'lo' }}" title="How sure the analysis is (source: {{ r.details.source }})">{{ (r.confidence * 100)|round|int }}%</span>{% endif %}
+          {% if r.state in ('ready', 'error') %}
+          <div class="ctl-row">
+            <button class="btn small" name="action" value="approve" data-only="{{ r.id }}">Approve</button>
+            <a class="btn small ghost" href="/w/{{ r.work_id }}?edit=1">Edit</a>
+            <button class="btn small danger" name="action" value="reject" data-only="{{ r.id }}" data-confirm-btn="Reject {{ r.orig_name }}? It goes to the BIN.">Reject</button>
+          </div>
+          {% if r.details.dupe_of %}<div class="ctl-row">
+            <button class="linkish small" name="action" value="attach" data-only="{{ r.id }}" data-target="{{ r.details.dupe_of }}">Add as another version of record {{ r.details.dupe_of }}</button></div>{% endif %}
+          {% if r.state == 'error' %}<button class="linkish small" name="action" value="retry" data-only="{{ r.id }}">Analyse again</button>{% endif %}
+          {% endif %}
+          {% if r.state == 'refused' %}<button class="btn small danger" name="action" value="reject" data-only="{{ r.id }}">Reject</button>{% endif %}
+        </div>
+      </li>
+    {% endfor %}
+    </ul>
+    <input type="hidden" name="target" value="">
+    <div class="actbar">
+      <div class="inline">
+        <label class="check"><input type="checkbox" data-checkall=".imp-cb:not(:disabled)"> Select all</label>
+        <button class="btn small ghost" name="action" value="approve">Approve selected</button>
+        <button class="btn small ghost danger" name="action" value="reject" data-confirm-btn="Reject the selected files? They go to the BIN.">Reject selected</button>
+        <span class="sp"></span>
+        <button class="btn small" name="action" value="approve_all" {% if not n_safe %}disabled{% endif %}>Approve all ({{ n_safe }})</button>
+      </div>
+      <p class="faint small">Approve all leaves out possible duplicates (in red), analyses below 50%, and rows still being worked on.</p>
+    </div>
+  </form>
+  {% else %}<p class="faint">Nothing waiting. <a href="/settings/catalog">Add files</a> or process the <code>{{ import_name }}</code> folder.</p>{% endif %}
+</section>
+{% endblock %}

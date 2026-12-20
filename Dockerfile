@@ -1,16 +1,20 @@
 # Biblioteca web app: one container, no web server in front (Cloudflare tunnel -> 127.0.0.1:8181).
 FROM python:3.12-slim
 
-# poppler: PDF covers, page counts and text; libarchive-tools: bsdtar for CBR/CBZ comics
+# poppler: PDF covers, page counts and text; libarchive-tools: bsdtar for CBR/CBZ comics;
+# tesseract (English + Portuguese): reads scanned PDFs when importing and for the OCR maintenance job
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils libarchive-tools \
+ && apt-get install -y --no-install-recommends poppler-utils libarchive-tools tesseract-ocr tesseract-ocr-eng tesseract-ocr-por \
  && rm -rf /var/lib/apt/lists/*
 
 # MALLOC_*: glibc keeps one memory arena per thread and rarely gives memory back; two arenas and a low trim
 # threshold keep the idle footprint small after covers or scans. THREADS caps the request thread pool.
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 THREADS=6 \
-    LIBRARY_ROOT=/library DATA_DIR=/data
+    LIBRARY_ROOT=/library DATA_DIR=/data \
+    TMPDIR=/data/tmp OMP_THREAD_LIMIT=1
+# TMPDIR: scratch files (OCR page images) go to the data disk; the container's /tmp is in memory.
+# OMP_THREAD_LIMIT: tesseract on one core, so OCR stays light next to the web app.
 
 WORKDIR /app
 COPY requirements.txt .

@@ -60,8 +60,10 @@ def build(params, is_admin, count_only=False):
     order = None
     if not is_admin:
         where.append("w.visibility='public'")
-    elif params.get('vis') in ('public', 'hidden'):
+    elif params.get('vis') in ('public', 'hidden', 'pending'):
         where.append('w.visibility=?'); args.append(params['vis'])
+    else:
+        where.append("w.visibility<>'pending'")      # imports waiting for approval are listed on their own page
 
     match_exprs = []
     q = fts_query(params.get('q'))

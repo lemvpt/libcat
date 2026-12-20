@@ -68,7 +68,7 @@ def files_csv():
     header = ['id', 'work_id', 'work_citekey', 'role', 'path', 'filetype', 'size', 'pages', 'has_text', 'sha256', 'date_added', 'missing']
     rows = [list(r) for r in con.execute('''SELECT f.id, wf.work_id, w.citekey, wf.role, f.path, f.filetype, f.size, f.pages, f.has_text,
         f.sha256, f.date_added, f.missing FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id LEFT JOIN works w ON w.id=wf.work_id
-        ORDER BY f.path''')]
+        WHERE coalesce(w.visibility,'') <> 'pending' AND f.path NOT LIKE '@staging/%' ORDER BY f.path''')]
     con.close()
     return header, rows
 
@@ -136,11 +136,13 @@ def scan():
     and follow files that were moved or renamed outside the app (same name and size, or same size and folder)."""
     root = config.LIBRARY_ROOT
     con = db.connect()
-    known = {r['path']: r for r in con.execute('SELECT id, path, name, size, missing FROM files')}
+    # files waiting to be imported (uploads and the import folder) are handled by the importer, not the scan
+    known = {r['path']: r for r in con.execute('SELECT id, path, name, size, missing FROM files')
+             if not r['path'].startswith((files.STAGE, config.IMPORT_NAME + '/'))}
     on_disk = {}
     for d, dirs, fs in os.walk(root):
         rel_d = os.path.relpath(d, root)
-        dirs[:] = [x for x in dirs if not x.startswith('.') and x not in SKIP_DIRS and not (rel_d == '.' and x == config.BIN_NAME)
+        dirs[:] = [x for x in dirs if not x.startswith('.') and x not in SKIP_DIRS and not (rel_d == '.' and x in (config.BIN_NAME, config.IMPORT_NAME))
                    and not x.endswith(('.pages', '.scriv', '.key', '.numbers'))]
         for name in fs:
             if name.startswith('.') or name in ('Icon\r', 'Thumbs.db', 'desktop.ini'):
@@ -219,7 +221,7 @@ def clear_failed_covers():
 def assign_themes(only_unthemed=True):
     con = db.connect()
     themes = [dict(id=r['id'], form=r['form'], kws=db.jl(r['keywords'])) for r in con.execute('SELECT * FROM themes')]
-    q = 'SELECT id, form, keywords FROM works' + (' WHERE id NOT IN (SELECT work_id FROM work_themes)' if only_unthemed else '')
+    q = "SELECT id, form, keywords FROM works WHERE visibility<>'pending'" + (' AND id NOT IN (SELECT work_id FROM work_themes)' if only_unthemed else '')
     n = 0
     for w in con.execute(q).fetchall():
         kws = [k.lower() for k in db.jl(w['keywords'])]
@@ -330,3 +332,36 @@ def empty_bin(group=None):
         else:
             t.unlink(); n += 1
     return n
+
+
+# ---------------------------------------------------------------- OCR for scanned PDFs (search and identification)
+def ocr_scans(limit=None):
+    """Read the first pages of PDFs without a text layer with Tesseract, so they become searchable.
+    The PDFs themselves are not changed; the text goes to the search index only."""
+    from . import importer
+    if not importer.ocr_langs():
+        return 'OCR is not installed (tesseract)'
+    con = db.connect()
+    rows = con.execute('''SELECT f.id, f.path, wf.work_id FROM files f JOIN work_files wf ON wf.file_id=f.id
+        WHERE f.filetype='pdf' AND coalesce(f.has_text,0)=0 AND f.missing=0 AND f.path NOT LIKE '@staging/%'
+        AND f.id NOT IN (SELECT file_id FROM file_text WHERE text LIKE '[p1]%') ORDER BY f.id''').fetchall()
+    con.close()
+    rows = rows[:limit] if limit else rows
+    done = empty = 0
+    for i, r in enumerate(rows):
+        STATE['ocr']['progress'] = f'{i}/{len(rows)} scans read'
+        try:
+            text = importer.ocr_pdf(files.abs_path(r['path']))
+        except Exception as e:
+            log.warning('ocr %s: %s', r['path'], e); text = ''
+        if sum(ch.isalpha() for ch in text) < 100:
+            text = '[p1] ' + text      # remember that it was tried
+            empty += 1
+        else:
+            done += 1
+        with db.tx() as c:
+            c.execute('INSERT OR REPLACE INTO file_text(file_id,text) VALUES (?,?)', (r['id'], text[:20000]))
+            db.reindex(c, r['work_id'])
+        if i % 10 == 0:
+            trim()
+    return f'{done} scans now searchable' + (f', {empty} without readable text' if empty else '')

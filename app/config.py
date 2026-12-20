@@ -8,6 +8,10 @@ DB_PATH = DATA_DIR / 'library.sqlite'
 COVERS_DIR = DATA_DIR / 'covers'
 CSV_DIR = DATA_DIR / 'csv'
 BIN_NAME = os.environ.get('BIN_NAME', '_BIN')          # folder inside the library for removed files
+IMPORT_NAME = os.environ.get('IMPORT_NAME', '_IMPORT')  # folder inside the library for files waiting to be imported
+STAGING_DIR = DATA_DIR / 'incoming'                    # uploads waiting for approval (outside the synced library)
+TMP_DIR = DATA_DIR / 'tmp'                             # scratch space on disk (the container's /tmp is in memory)
+UPLOAD_MAX_MB = int(os.environ.get('UPLOAD_MAX_MB', '2048'))
 SITE_TITLE = os.environ.get('SITE_TITLE', 'LIBCAT')
 COOKIE_SECURE = os.environ.get('COOKIE_SECURE', '1') != '0'   # set 0 only for plain-http local testing
 SESSION_DAYS = int(os.environ.get('SESSION_DAYS', '30'))

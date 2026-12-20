@@ -151,4 +151,126 @@
     poll();
     $$('form.job-form').forEach(f => f.addEventListener('submit', () => setTimeout(poll, 800)));
   }
+
+  const csrfToken = () => ($('input[name=csrf]') || {}).value || '';
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const postJSON = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF': csrfToken() }, body: JSON.stringify(body) });
+
+  // ---- Add files: drop area, uploads in pieces (each piece stays under proxy request limits)
+  const drop = $('.drop');
+  if (drop) {
+    const input = $('#up-files'), list = $('.up-list'), done = $('.up-done');
+    const queue = []; let running = false;
+    const human = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    const add = fl => { [...fl].forEach(f => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="up-name">${esc(f.name)}</span> <span class="faint">${human(f.size)}</span><progress max="100" value="0"></progress><span class="up-st faint">waiting</span>`;
+      list.append(li); queue.push({ f, li });
+    }); if (!running) next(); };
+    const next = async () => {
+      const job = queue.shift();
+      if (!job) { running = false; return; }
+      running = true;
+      const { f, li } = job, bar = $('progress', li), st = $('.up-st', li);
+      const fail = msg => { li.classList.add('bad'); st.textContent = msg; };
+      try {
+        let r = await postJSON('/upload/start', { name: f.name, size: f.size });
+        let d = await r.json();
+        if (!r.ok) { fail(d.error || 'refused'); return next(); }
+        const id = d.id, step = d.chunk;
+        let off = 0;
+        st.textContent = 'uploading';
+        while (off < f.size) {
+          const piece = f.slice(off, off + step);
+          let ok = false;
+          for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+            try {
+              r = await fetch(`/upload/${id}/chunk?offset=${off}`, { method: 'POST', credentials: 'same-origin',
+                headers: { 'X-CSRF': csrfToken(), 'Content-Type': 'application/octet-stream' }, body: piece });
+              d = await r.json();
+              if (r.ok) { off = d.have; ok = true; }
+              else if (r.status === 409) { off = d.have; ok = true; }
+              else throw new Error(d.error);
+            } catch (e) { await new Promise(res => setTimeout(res, 1500 * (attempt + 1))); }
+          }
+          if (!ok) { await postJSON(`/upload/${id}/cancel`, {}); fail('upload failed'); return next(); }
+          bar.value = Math.round(100 * off / f.size);
+        }
+        r = await postJSON(`/upload/${id}/finish`, {});
+        d = await r.json();
+        if (!r.ok) { fail(d.error || 'failed'); return next(); }
+        bar.value = 100; li.classList.add('ok');
+        st.innerHTML = `uploaded · <a href="/w/${d.work}">record ${d.work}</a> is being analysed`;
+        done.hidden = false;
+      } catch (e) { fail('upload failed: ' + e.message); }
+      next();
+    };
+    input.addEventListener('change', () => { add(input.files); input.value = ''; });
+    $('label[for=up-files]', drop).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+    ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => add(e.dataTransfer.files));
+    window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+  }
+
+  // ---- Imports: a row's own buttons act on that row only; the page refreshes while files are being worked on
+  const impForm = $('#imp-form');
+  if (impForm) {
+    $$('[data-only]', impForm).forEach(b => b.addEventListener('click', () => {
+      $$('.imp-cb', impForm).forEach(cb => cb.checked = cb.value === b.dataset.only);
+      if (b.dataset.target) $('input[name=target]', impForm).value = b.dataset.target;
+    }));
+  }
+  const busyBox = $('.imports[data-busy]');
+  if (busyBox) {
+    let last = null;
+    const tick = async () => {
+      try {
+        const s = JSON.stringify(await (await fetch('/settings/imports.json', { credentials: 'same-origin' })).json());
+        if (last !== null && s !== last && !$$('.imp-cb:checked').length) return location.reload();
+        last = s;
+      } catch (e) {}
+      setTimeout(tick, 3000);
+    };
+    tick();
+  }
+
+  // ---- Fill from reference (record edit view): look up, compare, then fill the form; nothing is saved here
+  const fill = $('.fill-form');
+  if (fill) {
+    const out = $('.fill-out'), form = $('#edit-form');
+    fill.addEventListener('submit', async e => {
+      e.preventDefault();
+      const q = $('#fill-q').value.trim();
+      if (!q) return;
+      out.hidden = false; out.innerHTML = '<p class="muted">Looking up…</p>';
+      try {
+        const r = await postJSON(fill.dataset.url, { ref: q });
+        const d = await r.json();
+        if (!r.ok) { out.innerHTML = `<p class="bad">${esc(d.error || 'Nothing found')}</p>`; return; }
+        out.innerHTML = `<p class="muted">Found in ${esc(d.source)}. Tick what to use.</p>
+          <div class="tbl-wrap"><table class="tbl fill-tbl"><thead><tr><th></th><th>Field</th><th>Found</th><th>Now</th></tr></thead><tbody>
+          ${d.fields.map(x => `<tr><td><input type="checkbox" value="${esc(x.key)}" ${String(x.new) !== String(x.cur) ? 'checked' : ''} aria-label="Use ${esc(x.label)}"></td>
+            <td class="nw">${esc(x.label)}</td><td class="wrap pre">${esc(x.new)}</td><td class="wrap pre faint">${esc(x.cur) || '—'}</td></tr>`).join('')}
+          </tbody></table></div>
+          <div class="ctl-row"><button type="button" class="btn small" data-fill="empty">Fill empty fields</button>
+          <button type="button" class="btn small ghost" data-fill="all">Replace ticked fields</button></div>`;
+        $$('[data-fill]', out).forEach(b => b.addEventListener('click', () => {
+          let n = 0;
+          $$('tbody tr', out).forEach((tr, i) => {
+            const x = d.fields[i], cb = $('input', tr);
+            if (!cb.checked) return;
+            const el = form.elements[x.key];
+            if (!el) return;
+            if (el.type === 'checkbox') { if (b.dataset.fill === 'all' || !el.checked) { el.checked = !!x.new; n++; } return; }
+            if (b.dataset.fill === 'empty' && String(el.value).trim()) return;
+            el.value = x.new; n++;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          b.closest('.ctl-row').insertAdjacentHTML('beforeend', `<span class="muted">${n} field${n === 1 ? '' : 's'} filled: check, then Save.</span>`);
+        }));
+      } catch (err) { out.innerHTML = '<p class="bad">The lookup failed.</p>'; }
+    });
+  }
 })();

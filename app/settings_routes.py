@@ -3,7 +3,7 @@ import json, os, platform, re, shutil, sqlite3, subprocess, sys
 from urllib.parse import quote
 from fastapi import Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from . import auth, config, db, files, jobs, search, tools
+from . import auth, config, db, files, importer, jobs, search, tools
 from .db import jl
 
 
@@ -16,7 +16,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def counts():
         con = db.get()
         return dict(
-            review=con.execute('SELECT count(*) FROM works WHERE needs_review=1').fetchone()[0],
+            review=con.execute("SELECT count(*) FROM works WHERE needs_review=1 AND visibility<>'pending'").fetchone()[0],
+            imports=con.execute('SELECT count(*) FROM imports').fetchone()[0],
             unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
             missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
             authors=len(tools.author_groups(con)),
@@ -27,7 +28,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         """The settings navigation: (group label, [(section, label, href, count)])."""
         return [
             (None, [('index', 'Overview', '/settings', None)]),
-            ('Catalog', [('catalog', 'Add record', '/settings/catalog', None),
+            ('Catalog', [('catalog', 'Add records', '/settings/catalog', None),
+                         ('imports', 'Imports', '/settings/imports', c['imports'] or None),
                          ('review', 'Review queue', '/settings/review', c['review']),
                          ('unlinked', 'Unlinked files', '/settings/unlinked', c['unlinked']),
                          ('missing', 'Missing files', '/settings/missing', c['missing']),
@@ -60,7 +62,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def s_index(request: Request):
         con = db.get()
         stats = dict(
-            works=con.execute('SELECT count(*) FROM works').fetchone()[0],
+            works=con.execute("SELECT count(*) FROM works WHERE visibility<>'pending'").fetchone()[0],
             hidden=con.execute("SELECT count(*) FROM works WHERE visibility='hidden'").fetchone()[0],
             files=con.execute('SELECT count(*) FROM files').fetchone()[0],
             users=con.execute('SELECT count(*) FROM users').fetchone()[0])
@@ -69,7 +71,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     # ------------------------------------------------------------ catalog
     @app.get('/settings/catalog', response_class=HTMLResponse)
     def s_catalog(request: Request):
-        return page(request, 'catalog', types=config.TYPES)
+        return page(request, 'catalog', types=config.TYPES, max_mb=config.UPLOAD_MAX_MB, import_name=config.IMPORT_NAME,
+                    ocr=bool(importer.ocr_langs()))
 
     @app.get('/settings/unlinked', response_class=HTMLResponse)
     def s_unlinked_page(request: Request):
@@ -109,7 +112,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def s_job(request: Request, job: str = Form('')):
         need_admin(request)
         fns = {'scan': jobs.scan, 'covers': jobs.covers, 'themes': jobs.assign_themes, 'csv': jobs.write_csv,
-               'reindex': lambda: (db.reindex_all(db.connect()), 'search index rebuilt')[1]}
+               'reindex': lambda: (db.reindex_all(db.connect()), 'search index rebuilt')[1], 'ocr': jobs.ocr_scans}
         if job == 'covers-retry':
             n = jobs.clear_failed_covers()
             job = 'covers'
@@ -156,6 +159,17 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         n = renamed = 0
         problems = []
         if action == 'records':
+            user = request.state.user['username']
+            for fid in ids:
+                fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
+                if fr and not con.execute('SELECT 1 FROM work_files WHERE file_id=?', (fid,)).fetchone():
+                    importer.intake(fr['path'], 'unlinked', user, details=None if rename else {'keep_place': True})
+                    n += 1
+            importer.kick()
+            audit(request, 'records-from-files', 'files', f'{n} files sent to Imports')
+            bust_nav()
+            return back('/settings/imports', f'{n} files are being analysed; their records wait here for approval')
+        if action == 'records-quick':
             for fid in ids:
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
                 if not fr:
@@ -520,7 +534,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         con = db.get()
         pg = max(1, search.to_int(request.query_params.get('page')) or 1)
         q = (request.query_params.get('q') or '').strip()
-        where, args = 'w.needs_review=1', []
+        where, args = "w.needs_review=1 AND w.visibility<>'pending'", []
         if q:
             where += ' AND (w.title LIKE ? OR w.authors LIKE ? OR f.path LIKE ?)'; args += [f'%{q}%'] * 3
         total = con.execute(f"""SELECT count(*) FROM works w LEFT JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary'
@@ -652,3 +666,137 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def s_activity(request: Request):
         rows = db.get().execute('SELECT * FROM audit ORDER BY id DESC LIMIT 300').fetchall()
         return page(request, 'activity', rows=rows)
+
+    register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page)
+
+
+def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
+    """Uploads (in pieces, so large files pass proxies with a request size limit) and the Imports review page."""
+    import secrets, unicodedata
+    page = page_fn
+
+    def staging(uid):
+        if not re.fullmatch(r'[a-f0-9]{24}', uid or ''):
+            raise ValueError('bad upload id')
+        return config.STAGING_DIR / uid
+
+    @app.post('/upload/start')
+    async def up_start(request: Request):
+        need_admin(request)
+        d = await request.json()
+        name = unicodedata.normalize('NFC', os.path.basename(str(d.get('name') or '')).strip())
+        name = re.sub(r'[\x00-\x1f/\\:*?"<>|]', '', name)[:180].strip(' .')
+        size = int(d.get('size') or 0)
+        ext = os.path.splitext(name)[1].lstrip('.').lower()
+        if not name or ext not in importer.ALLOWED:
+            return JSONResponse({'error': f'{ext or "this"} files are not accepted'}, 400)
+        if size <= 0 or size > config.UPLOAD_MAX_MB * 1024 * 1024:
+            return JSONResponse({'error': f'files up to {config.UPLOAD_MAX_MB} MB'}, 400)
+        if shutil.disk_usage(config.STAGING_DIR).free < size + 512 * 1024 * 1024:
+            return JSONResponse({'error': 'not enough free disk space on the server'}, 507)
+        uid = secrets.token_hex(12)
+        d = staging(uid); d.mkdir(parents=True)
+        (d / 'upload.json').write_text(json.dumps({'name': name, 'size': size, 'by': request.state.user['username']}))
+        (d / 'part').touch()
+        return JSONResponse({'id': uid, 'chunk': 16 * 1024 * 1024})   # small enough for slow uplinks behind a proxy timeout
+
+    @app.post('/upload/{uid}/chunk')
+    async def up_chunk(request: Request, uid: str, offset: int = 0):
+        need_admin(request)
+        d = staging(uid)
+        meta = json.loads((d / 'upload.json').read_text())
+        part = d / 'part'
+        if part.stat().st_size != offset:
+            return JSONResponse({'error': 'out of order', 'have': part.stat().st_size}, 409)
+        n = 0
+        with open(part, 'ab') as fh:
+            async for block in request.stream():
+                n += len(block)
+                if offset + n > meta['size'] or n > 64 * 1024 * 1024:
+                    fh.truncate(offset)
+                    return JSONResponse({'error': 'too much data'}, 400)
+                fh.write(block)
+        return JSONResponse({'have': offset + n})
+
+    @app.post('/upload/{uid}/finish')
+    async def up_finish(request: Request, uid: str):
+        need_admin(request)
+        d = staging(uid)
+        meta = json.loads((d / 'upload.json').read_text())
+        if (d / 'part').stat().st_size != meta['size']:
+            return JSONResponse({'error': 'the upload is incomplete'}, 400)
+        os.rename(d / 'part', d / meta['name'])
+        (d / 'upload.json').unlink()
+        wid = importer.intake(f"{files.STAGE}{uid}/{meta['name']}", 'upload', request.state.user['username'], meta['name'])
+        importer.kick()
+        audit(request, 'upload', f'work:{wid}', meta['name'])
+        return JSONResponse({'work': wid})
+
+    @app.post('/upload/{uid}/cancel')
+    async def up_cancel(request: Request, uid: str):
+        need_admin(request)
+        d = staging(uid)
+        if (d / 'upload.json').exists():
+            shutil.rmtree(d, ignore_errors=True)
+        return JSONResponse({'ok': True})
+
+    def import_rows():
+        rows = db.get().execute('''SELECT i.*, w.title, w.subtitle, w.authors, w.year, w.type, w.area, w.vis_after, w.series_index,
+            s.name series_name, f.filetype, f.size, f.id fid, f.path,
+            (SELECT group_concat(t.label, ', ') FROM work_themes wt JOIN themes t ON t.id=wt.theme_id WHERE wt.work_id=w.id) themes
+            FROM imports i LEFT JOIN works w ON w.id=i.work_id LEFT JOIN files f ON f.id=i.file_id
+            LEFT JOIN series s ON s.id=w.series_id ORDER BY i.id''').fetchall()
+        out = []
+        for r in rows:
+            r = dict(r)
+            r['authors'] = jl(r['authors'])
+            r['warnings'] = json.loads(r['warnings'] or '[]')
+            r['problems'] = [w[1:] for w in r['warnings'] if w.startswith('!')]
+            r['notes'] = [w for w in r['warnings'] if not w.startswith('!')]
+            r['details'] = json.loads(r['details'] or '{}')
+            r['safe'] = r['state'] == 'ready' and not r['problems'] and (r['confidence'] or 0) >= 0.5
+            out.append(r)
+        return out
+
+    @app.get('/settings/imports', response_class=HTMLResponse)
+    def s_imports(request: Request):
+        rows = import_rows()
+        return page(request, 'imports', rows=rows, busy=sum(r['state'] not in ('ready', 'error', 'refused') for r in rows),
+                    n_safe=sum(r['safe'] for r in rows), areas=config.AREAS, import_name=config.IMPORT_NAME)
+
+    @app.get('/settings/imports.json')
+    def s_imports_json(request: Request):
+        need_admin(request)
+        rows = db.get().execute('SELECT state, count(*) n FROM imports GROUP BY state').fetchall()
+        return JSONResponse({r['state']: r['n'] for r in rows})
+
+    @app.post('/settings/imports')
+    async def s_imports_post(request: Request):
+        need_admin(request)
+        f = await request.form()
+        action = f.get('action') or ''
+        user = request.state.user['username']
+        con = db.get()
+        ids = [search.to_int(x) for x in f.getlist('id') if search.to_int(x)]
+        if action == 'folder':
+            n, skipped = importer.scan_import_folder(user)
+            audit(request, 'import-folder', config.IMPORT_NAME, f'{n} files')
+            return back('/settings/imports', f'{n} files from {config.IMPORT_NAME} queued' +
+                        (f'; skipped (type not accepted): {", ".join(skipped[:8])}' if skipped else '') if n or skipped
+                        else f'No new files in the library folder {config.IMPORT_NAME}')
+        if action == 'approve_all':
+            ids = [r['id'] for r in import_rows() if r['safe']]
+            action = 'approve'
+        if action in ('approve', 'reject', 'retry'):
+            state = {'approve': 'approve', 'reject': 'reject', 'retry': 'queued'}[action]
+            n = importer.queue(ids, state, user)
+            bust_nav()
+            verb = {'approve': 'approved: moving into the library', 'reject': 'rejected: moving to the BIN', 'retry': 'queued for analysis'}[action]
+            return back(f.get('next') or '/settings/imports', f'{n} {verb}' if n else 'Nothing changed (select rows that are ready)')
+        if action == 'attach':
+            target = search.to_int(f.get('target'))
+            if not target or not con.execute("SELECT 1 FROM works WHERE id=? AND visibility<>'pending'", (target,)).fetchone():
+                return back('/settings/imports', 'Give the number of an existing record to add the file to')
+            importer.queue(ids[:1], 'attach', user, {'attach_to': target})
+            return back('/settings/imports', f'Adding the file to record {target} as another version')
+        return back('/settings/imports', 'Nothing to do')

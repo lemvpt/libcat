@@ -33,6 +33,22 @@
   </header>
 
   <div class="rec-body">
+  {% if admin and imp %}
+  <div class="pending-bar">
+    <p><b>Import waiting for approval</b>{% if imp.state not in ('ready', 'error', 'refused') %} · {{ imp.state }}…{% endif %}
+      <span class="muted">· from {{ imp.orig_name }} · found by {{ imp_details.source or '—' }}{% if imp_details.ocr %}, text read by OCR{% endif %}{% if imp.confidence is not none %} · confidence {{ (imp.confidence * 100)|round|int }}%{% endif %}</span></p>
+    {% if imp_warn %}<ul class="imp-warn">{% for x in imp_warn %}<li {% if x.startswith('!') %}class="bad"{% endif %}>{{ x.lstrip('!') }}</li>{% endfor %}</ul>{% endif %}
+    {% if imp.message and not imp.message.startswith('actor:') %}<p class="bad">{{ imp.message }}</p>{% endif %}
+    <p class="muted">Approving moves the file to <code>{{ target_folder }}/</code> with the standard name{% if w.vis_after == 'hidden' %}, as a hidden record{% endif %}.</p>
+    {% if not editing and imp.state in ('ready', 'error', 'refused') %}
+    <form class="ctl-row" method="post" action="/settings/imports"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ imp.id }}"><input type="hidden" name="next" value="/settings/imports">
+      {% if imp.state != 'refused' %}<button class="btn small" name="action" value="approve">Approve</button>
+      <a class="btn small ghost" href="/w/{{ w.id }}?edit=1">Edit</a>{% endif %}
+      <button class="btn small danger" name="action" value="reject" data-confirm-btn="Reject this file? It goes to the BIN.">Reject</button>
+      <a class="linkish small" href="/settings/imports">All imports</a></form>
+    {% endif %}
+  </div>
+  {% endif %}
   {% if not editing %}
     <section aria-labelledby="h-cite">
       <h2 class="label" id="h-cite">Reference</h2>
@@ -107,7 +123,19 @@
 
   {% else %}
     {# ------------------------------------------------ edit mode #}
-    <form class="form" method="post" action="/w/{{ w.id }}">
+    {% if imp or w.needs_review or not w.doi and not w.isbn %}
+    <section class="box fill-ref" aria-labelledby="h-fill">
+      <h2 id="h-fill">Fill from reference</h2>
+      <form class="ctl-row fill-form" data-url="/w/{{ w.id }}/lookup">
+        <label class="sr-only" for="fill-q">DOI, ISBN or APA reference</label>
+        <textarea id="fill-q" rows="2" placeholder="Paste a DOI, an ISBN or an APA 7 reference"></textarea>
+        <button class="btn small" type="submit">Look up</button>
+      </form>
+      <div class="fill-out" hidden></div>
+      <p class="muted small">Only the DOI, ISBN or reference you paste is sent, to Crossref, Open Library or Google Books. Nothing is saved until you press Save.</p>
+    </section>
+    {% endif %}
+    <form class="form" method="post" action="/w/{{ w.id }}" id="edit-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="field w6"><label for="title">Title</label><input id="title" name="title" type="text" value="{{ w.title or '' }}" required></div>
       <div class="field w6"><label for="subtitle">Subtitle</label><input id="subtitle" name="subtitle" type="text" value="{{ w.subtitle or '' }}"></div>
@@ -157,10 +185,12 @@
       {% endif %}
       <div class="form-actions">
         <button class="btn" type="submit">Save</button>
+        {% if imp and imp.state in ('ready', 'error') %}<button class="btn" type="submit" name="then" value="approve">Save and approve</button>{% endif %}
         <a class="btn ghost" href="/w/{{ w.id }}">Cancel</a>
       </div>
     </form>
 
+    {% if not imp %}
     <section class="box" aria-labelledby="h-fileops">
       <h2 id="h-fileops">Files on disk</h2>
       <p class="muted" style="font-size:14px">Renaming follows the library convention, <i>Author - Year - Title</i>, in the same folder. Moving to the BIN puts the file in <code>{{ '_BIN' }}/deleted from website/</code>, where it can be restored until the BIN is emptied.</p>
@@ -186,7 +216,9 @@
         <button class="btn small ghost" type="submit">Attach</button>
       </form>
     </section>
+    {% endif %}
 
+    {% if not imp %}
     <section class="box danger-zone" aria-labelledby="h-del">
       <h2 id="h-del">Delete record</h2>
       <form method="post" action="/w/{{ w.id }}/delete" class="inline" data-confirm="Delete this record?">
@@ -195,6 +227,7 @@
         <button class="btn small danger" type="submit">Delete record</button>
       </form>
     </section>
+    {% endif %}
   {% endif %}
   </div>
 </article>

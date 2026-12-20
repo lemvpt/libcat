@@ -11,14 +11,14 @@
       <tbody>{% for f in unlinked %}<tr><td><input class="ul-cb" type="checkbox" name="file" value="{{ f.id }}" aria-label="Select {{ f.name }}"></td><td class="wrap">{{ f.path }}</td><td class="nw">{{ f.filetype }}</td><td class="num">{{ human_size(f.size) }}</td><td class="faint nw">{{ (f.date_added or '')[:10] }}</td></tr>{% endfor %}</tbody>
     </table></div>
     <div class="actbar">
-      <label class="check"><input type="checkbox" name="rename" value="1" checked> Rename files to the standard name (<i>Author - Year - Title</i>, same folder)</label>
+      <label class="check"><input type="checkbox" name="rename" value="1" checked> When approved, move to the subject folder with the standard name (<i>Author - Year - Title</i>)</label>
       <div class="inline">
         <button class="btn small" name="action" value="records">Create a record for each</button>
         <span class="faint">or attach to record no.</span><input name="work_id" type="number" style="width:110px" aria-label="Record number"><button class="btn small ghost" name="action" value="attach">Attach</button>
         <span class="sp"></span>
         <button class="btn small danger" name="action" value="bin">Move to BIN</button>
       </div>
-      <p class="faint small">New records take the author, year and title from file names that already follow the convention, and go to the <a href="/settings/review">review queue</a>.</p>
+      <p class="faint small">New records are made by the same analysis as uploads (file contents, DOI and ISBN lookups, themes, series) and wait under <a href="/settings/imports">Imports</a> for approval.</p>
     </div>
   </form>
   {% else %}<div class="listbar"><p class="faint">None. Scan the library to look for new files.</p>

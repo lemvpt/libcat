@@ -12,6 +12,7 @@
       ('covers', 'Generate covers', 'Make thumbnails for all main files now, instead of on first view.'),
       ('covers-retry', 'Retry failed covers', 'Forget earlier failures and try again.'),
       ('themes', 'Assign themes', 'Give themes to records that have none, from their keywords and the theme keyword lists.'),
+      ('ocr', 'Read scanned PDFs (OCR)', 'Reads the first pages of PDFs without a text layer, so they can be found by search. Slow: about 10–20 s per file. Files are not changed.'),
       ('reindex', 'Rebuild search index', 'Only needed if search results look incomplete.'),
       ('csv', 'Write CSV snapshot', 'Writes works.csv and files.csv to the data folder (done automatically after every change).')) %}
     <li><form class="job-form" method="post" action="/settings/catalog/job"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="job" value="{{ job }}">{{ label }}</button></form><p class="muted">{{ desc }}</p></li>

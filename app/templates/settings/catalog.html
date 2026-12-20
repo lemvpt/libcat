@@ -1,8 +1,29 @@
 {% extends 'settings/_layout.html' %}
-{% block heading %}Add record{% endblock %}
+{% block heading %}Add records{% endblock %}
 {% block body %}
+<section class="sec" id="files">
+  <h2>Add files</h2>
+  <p>Each file is checked for copies already in the library, read (embedded details, text of the first pages{% if ocr %}, OCR for scans{% endif %}), looked up by DOI or ISBN, and given a record with themes, tags, series and subject area. The records wait under <a href="/settings/imports">Imports</a> until you approve them; only then do the files enter the library.</p>
+  <div class="drop" data-max="{{ max_mb }}">
+    <input type="file" id="up-files" multiple hidden>
+    <p><b>Drop files here</b> or <label for="up-files" class="btn small" tabindex="0" role="button">Browse…</label></p>
+    <p class="faint small">PDF, EPUB, MOBI, DjVu, CBZ/CBR, Office documents, images and audio, up to {{ max_mb }} MB each. Programs and zip archives are refused.</p>
+  </div>
+  <ul class="up-list" aria-live="polite"></ul>
+  <p class="up-done" hidden><a class="btn small" href="/settings/imports">Review the imports</a></p>
+</section>
+
+<section class="sec">
+  <h2>Import folder</h2>
+  <div class="listbar">
+    <p>For many files or very large ones: put them in the library folder <code>{{ import_name }}</code> (for example through the synced library), then process the folder. The scan never catalogues this folder.</p>
+    <form method="post" action="/settings/imports"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="folder">Process import folder</button></form>
+  </div>
+</section>
+
 <section class="sec" id="add">
-  <p>Creates an empty record and opens it in edit mode. To make records from files already in the library, use <a href="/settings/unlinked">Unlinked files</a>, or attach a file from a record's edit view.</p>
+  <h2>Empty record</h2>
+  <p>Creates an empty record and opens it in edit mode, for works without a file.</p>
   <form class="inline" method="post" action="/new">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="sr-only" for="nt">Title</label><input id="nt" name="title" type="text" placeholder="Title" required style="min-width:min(320px,100%)">

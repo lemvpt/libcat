@@ -3,6 +3,7 @@ import csv, io, json, unicodedata, logging, mimetypes, os, platform, re, secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode, quote
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import FastAPI, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, Response, JSONResponse, StreamingResponse
@@ -10,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import auth, cite, config, db, files, search, jobs, tools
+from . import auth, cite, config, db, files, importer, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
@@ -31,8 +32,13 @@ async def csrf_check(request: Request):
     """Every POST (except sign-in) must carry the session's CSRF token. Runs as a dependency so the parsed
     form is shared with the route (reading it in middleware would leave the route an empty body)."""
     if request.method == 'POST' and not request.url.path.startswith('/login'):
-        form = await request.form()
         sess = getattr(request.state, 'sess', None)
+        header = request.headers.get('x-csrf')
+        if header is not None:          # uploads and JSON calls send the token in a header (their body is not a form)
+            if not sess or not secrets.compare_digest(header, sess['csrf']):
+                raise CSRFError()
+            return
+        form = await request.form()
         if not sess or form.get('csrf') != sess['csrf']:
             raise CSRFError()
 
@@ -70,6 +76,10 @@ def startup():
     h = DBLogHandler(); h.setLevel(logging.WARNING)
     logging.getLogger().addHandler(h)
     log.setLevel(logging.INFO)
+    try:
+        importer.resume()
+    except Exception:
+        log.exception('could not resume imports')
     if not db.get().execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]:
         log.warning('No admin account yet. Create one with: docker compose exec libcat python -m app.cli create-admin')
 
@@ -202,7 +212,7 @@ def nav_data(admin):
     if _nav_cache['data'] and _nav_cache['admin'] == admin and time.time() - _nav_cache['t'] < 30:
         return _nav_cache['data']
     con = db.get()
-    vis = '' if admin else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if admin else "AND w.visibility='public'"
     forms = dict(con.execute(f"SELECT form, count(*) FROM works w WHERE 1 {vis} GROUP BY form").fetchall())
     fts = con.execute(f"""SELECT f.filetype, count(DISTINCT wf.work_id) FROM files f JOIN work_files wf ON wf.file_id=f.id
         JOIN works w ON w.id=wf.work_id WHERE wf.role IN ('primary','alternative') {vis} GROUP BY f.filetype ORDER BY 2 DESC""").fetchall()
@@ -330,15 +340,15 @@ def browse(request: Request):
 @app.get('/search', response_class=HTMLResponse)
 def advanced(request: Request):
     con = db.get()
-    langs = [r[0] for r in con.execute("SELECT language FROM works WHERE coalesce(language,'')<>'' GROUP BY 1 ORDER BY count(*) DESC")]
+    langs = [r[0] for r in con.execute("SELECT language FROM works WHERE visibility<>'pending' AND coalesce(language,'')<>'' GROUP BY 1 ORDER BY count(*) DESC")]
     fts = [r[0] for r in con.execute("SELECT filetype FROM files GROUP BY 1 ORDER BY count(*) DESC")]
-    years = con.execute('SELECT min(year), max(year) FROM works').fetchone()
+    years = con.execute("SELECT min(year), max(year) FROM works WHERE visibility<>'pending'").fetchone()
     return tpl.TemplateResponse(request, 'search.html', ctx(request, langs=langs, filetypes=fts, types=config.TYPES, years=years))
 
 
 @app.get('/series', response_class=HTMLResponse)
 def series_list(request: Request):
-    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT s.*, count(w.id) n, min(w.year) y1, max(w.year) y2 FROM series s
         JOIN works w ON w.series_id=s.id WHERE 1 {vis} GROUP BY s.id ORDER BY s.name COLLATE NOCASE''').fetchall()
     return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows))
@@ -347,7 +357,7 @@ def series_list(request: Request):
 @app.get('/authors', response_class=HTMLResponse)
 def authors_index(request: Request):
     """Every author/editor name with the number of records that list it, sorted by family name."""
-    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT trim(j.value) name, count(DISTINCT w.id) n FROM works w, json_each(w.authors) j
         WHERE trim(j.value) <> '' {vis} GROUP BY trim(j.value) COLLATE NOCASE''').fetchall()
     key = lambda r: unicodedata.normalize('NFKD', r['name']).encode('ascii', 'ignore').decode().lower().lstrip(" '\"(")
@@ -358,7 +368,7 @@ def authors_index(request: Request):
 
 @app.get('/themes', response_class=HTMLResponse)
 def themes_index(request: Request):
-    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT t.id, t.label, t.form, count(DISTINCT w.id) n FROM themes t
         LEFT JOIN work_themes wt ON wt.theme_id=t.id LEFT JOIN works w ON w.id=wt.work_id {vis}
         GROUP BY t.id ORDER BY t.label COLLATE NOCASE''').fetchall()
@@ -370,7 +380,7 @@ def themes_index(request: Request):
 
 @app.get('/tags', response_class=HTMLResponse)
 def tags_index(request: Request):
-    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
         JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id ORDER BY t.name COLLATE NOCASE''').fetchall()
     items = [(r['name'], r['n'], f"/?tag={r['id']}") for r in rows]
@@ -381,11 +391,11 @@ def tags_index(request: Request):
 def folders(request: Request, path: str = ''):
     path = path.strip('/')
     con = db.get()
-    vis = '' if is_admin(request) else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     like = (path + '/') if path else ''
     rows = con.execute(f'''SELECT f.id, f.path, f.filetype, f.size, f.missing, wf.role, w.id wid, w.title, w.visibility
         FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id LEFT JOIN works w ON w.id=wf.work_id
-        WHERE f.path LIKE ? ESCAPE '\\' {'AND w.id IS NOT NULL ' + vis if vis else ''}''',
+        WHERE f.path LIKE ? ESCAPE '\\' AND f.path NOT LIKE '@staging/%' AND coalesce(w.visibility,'') <> 'pending' {'' if is_admin(request) else 'AND w.id IS NOT NULL ' + vis}''',
         (like.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%',)).fetchall()
     sub, here = {}, []
     for r in rows:
@@ -423,7 +433,7 @@ def record(request: Request, wid: int, edit: int = 0):
     ref_text, ref_html = cite.apa(w, w['series_name'], sentence)
     siblings = []
     if w['series_id']:
-        siblings = con.execute(f'''SELECT id, title, series_index, year FROM works WHERE series_id=? {'' if is_admin(request) else "AND visibility='public'"}
+        siblings = con.execute(f'''SELECT id, title, series_index, year FROM works WHERE series_id=? {"AND visibility<>'pending'" if is_admin(request) else "AND visibility='public'"}
             ORDER BY CAST(series_index AS REAL), series_index, year''', (w['series_id'],)).fetchall()
     editing = bool(edit) and is_admin(request)
     extra = {}
@@ -433,6 +443,10 @@ def record(request: Request, wid: int, edit: int = 0):
                      all_series=con.execute('SELECT id, name FROM series ORDER BY name COLLATE NOCASE').fetchall(),
                      types=config.TYPES, std_names={f['id']: standard_path(w, f, fl) for f in fl})
     hist = con.execute("SELECT * FROM audit WHERE target=? ORDER BY id DESC LIMIT 20", (f'work:{wid}',)).fetchall() if is_admin(request) else []
+    imp = con.execute('SELECT * FROM imports WHERE work_id=?', (wid,)).fetchone() if w['visibility'] == 'pending' else None
+    if imp:
+        extra.update(imp=imp, imp_warn=json.loads(imp['warnings'] or '[]'), imp_details=json.loads(imp['details'] or '{}'),
+                     target_folder=importer.target_folder(con, w))
     return tpl.TemplateResponse(request, 'record.html', ctx(request, w=w, files=fl, themes=th, tags=tg, ref_text=ref_text,
                                 ref_html=ref_html, siblings=siblings, editing=editing, history=hist,
                                 msg=request.query_params.get('msg'), **extra))
@@ -456,7 +470,10 @@ async def record_save(request: Request, wid: int):
     keywords = clean_list(g('keywords'), r'[,;\n]')
     con = db.get()
     before = dict(w)
+    pending = w['visibility'] == 'pending'
     with db.tx() as c:
+        if pending:
+            c.execute('UPDATE works SET vis_after=? WHERE id=?', ('hidden' if f.get('hidden') else 'public', wid))
         series_id = search.to_int(g('series_id')) or None
         if g('series_new'):
             c.execute('INSERT OR IGNORE INTO series(name,kind,source) VALUES (?,?,?)', (g('series_new'), g('series_kind') or 'collection', 'manual'))
@@ -467,7 +484,7 @@ async def record_save(request: Request, wid: int):
             (g('type') or None, g('form') if g('form') in config.FORMS else 'non-fiction', g('title') or 'Untitled', g('subtitle'),
              json.dumps(authors, ensure_ascii=False), 1 if f.get('editors_only') else 0, year, g('edition'), g('volume'),
              g('publisher'), g('container'), g('doi'), g('isbn'), g('language'), g('area') or None,
-             json.dumps(keywords, ensure_ascii=False), 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
+             json.dumps(keywords, ensure_ascii=False), 'pending' if pending else 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
              g('notes'), series_id, g('series_index') or None, auth.now(), wid))
         # themes: checked boxes + optional new theme
         chosen = set(f.getlist('theme'))
@@ -501,7 +518,38 @@ async def record_save(request: Request, wid: int):
     changed = {k: [before.get(k), after.get(k)] for k in after if before.get(k) != after.get(k) and k not in ('updated_at', 'themes')}
     audit(request, 'edit', f'work:{wid}', changed)
     bust_nav()
+    if pending and f.get('then') == 'approve':
+        imp = con.execute('SELECT id FROM imports WHERE work_id=?', (wid,)).fetchone()
+        if imp:
+            importer.queue([imp['id']], 'approve', request.state.user['username'])
+            return RedirectResponse('/settings/imports?msg=' + quote('Saved and approved: moving into the library'), 303)
     return RedirectResponse(f'/w/{wid}?edit=1&msg=Saved', 303)
+
+
+@app.post('/w/{wid}/lookup')
+async def record_lookup(request: Request, wid: int):
+    """Fill from reference: look up a DOI, ISBN or APA reference and return the fields found (nothing is saved)."""
+    need_admin(request)
+    w = get_work(request, wid)
+    d = await request.json()
+    ref = str(d.get('ref') or '')[:2000]
+    found, source = await run_in_threadpool(importer.lookup_reference, ref)
+    if not found:
+        return JSONResponse({'error': source}, 404)
+    found.pop('subjects', None)
+    fields = []
+    for k, label in (('type', 'Type'), ('title', 'Title'), ('subtitle', 'Subtitle'), ('authors', 'Authors'), ('editors_only', 'Editors'),
+                     ('year', 'Year'), ('publisher', 'Publisher'), ('container', 'In'), ('volume', 'Volume'), ('doi', 'DOI'),
+                     ('isbn', 'ISBN'), ('language', 'Language')):
+        if k not in found:
+            continue
+        new = found[k]
+        cur = jl(w[k]) if k == 'authors' else w[k]
+        if k == 'type' and new not in config.TYPES:
+            continue
+        fields.append({'key': k, 'label': label, 'new': '\n'.join(new) if isinstance(new, list) else new,
+                       'cur': '\n'.join(cur) if isinstance(cur, list) else ('' if cur is None else cur)})
+    return JSONResponse({'source': source, 'fields': fields})
 
 
 @app.post('/w/{wid}/files')
@@ -509,6 +557,8 @@ async def record_files(request: Request, wid: int):
     """File actions from the edit view: rename to standard, move to BIN, detach, attach by path."""
     need_admin(request)
     w = get_work(request, wid)
+    if w['visibility'] == 'pending':
+        return RedirectResponse(f'/w/{wid}?msg=' + quote('Files of an import move when it is approved'), 303)
     f = await request.form()
     action, fid = f.get('action'), search.to_int(f.get('file_id'))
     con = db.get()
@@ -569,7 +619,9 @@ async def record_files(request: Request, wid: int):
 @app.post('/w/{wid}/delete')
 async def record_delete(request: Request, wid: int):
     need_admin(request)
-    get_work(request, wid)
+    w = get_work(request, wid)
+    if w['visibility'] == 'pending':
+        return RedirectResponse('/settings/imports?msg=' + quote('Reject imports from this page'), 303)
     f = await request.form()
     n = jobs.delete_works([wid], with_files=bool(f.get('with_files')), user=request.state.user['username'])
     audit(request, 'delete', f'work:{wid}', f'with_files={bool(f.get("with_files"))}; {n} file(s) to BIN')
@@ -745,7 +797,7 @@ WORK_COLS = ['id', 'citekey', 'form', 'type', 'title', 'subtitle', 'authors', 'e
 
 def works_csv_rows(ids=None, admin=True):
     con = db.get()
-    where = '' if admin else "WHERE w.visibility='public'"
+    where = "WHERE w.visibility<>'pending'" if admin else "WHERE w.visibility='public'"
     if ids is not None:
         where = (where + (' AND ' if where else 'WHERE ')) + f"w.id IN ({','.join(str(int(i)) for i in ids) or '0'})"
     for w in con.execute(f'''SELECT w.*, s.name series,

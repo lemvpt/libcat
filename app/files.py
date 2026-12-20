@@ -5,6 +5,7 @@ from . import config
 from .db import jl
 
 IMG_EXT = ('.jpg', '.jpeg', '.png', '.gif', '.webp')
+STAGE = '@staging/'      # path prefix of uploaded files that are not in the library yet
 
 
 def nfc(s):
@@ -16,6 +17,8 @@ def abs_path(rel):
     Tries the NFC name first, then NFD (macOS-synced names)."""
     rel = (rel or '').lstrip('/')
     root = config.LIBRARY_ROOT
+    if rel.startswith(STAGE):              # uploads waiting for approval live in the data folder
+        rel, root = rel[len(STAGE):], config.STAGING_DIR
     for variant in (rel, unicodedata.normalize('NFD', rel)):
         p = (root / variant).resolve()
         if root != p and root not in p.parents:
