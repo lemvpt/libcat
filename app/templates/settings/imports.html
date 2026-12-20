@@ -2,10 +2,7 @@
 {% block heading %}Imports{% endblock %}
 {% block body %}
 <section class="sec imports" {% if busy %}data-busy="{{ busy }}"{% endif %}>
-  <div class="listbar">
-    <p>New records wait here until approved. Readers don't see them, and they are left out of lists, counts and exports. Approving moves the file into its subject folder with the standard name; rejecting moves it to the BIN.</p>
-    <a class="btn small ghost" href="/settings/catalog">Add files</a>
-  </div>
+  <p>New records wait here until approved. Readers don't see them, and they are left out of lists, counts and exports. Approving moves the file into its subject folder with the standard name; rejecting moves it to the BIN.</p>
   {% if busy %}<p class="muted" role="status">Working on {{ busy }} file{{ '' if busy == 1 else 's' }}… this page updates by itself.</p>{% endif %}
   {% if rows %}
   <form method="post" action="/settings/imports" id="imp-form">
@@ -53,6 +50,6 @@
       <p class="faint small">Approve all leaves out possible duplicates (in red), analyses below 50%, and rows still being worked on.</p>
     </div>
   </form>
-  {% else %}<p class="faint">Nothing waiting. <a href="/settings/catalog">Add files</a> or process the <code>{{ import_name }}</code> folder.</p>{% endif %}
+  {% else %}<p class="faint">Nothing waiting.</p>{% endif %}
 </section>
 {% endblock %}

@@ -15,10 +15,8 @@
 
 <section class="sec">
   <h2>Import folder</h2>
-  <div class="listbar">
-    <p>For many files or very large ones: put them in the library folder <code>{{ import_name }}</code> (for example through the synced library), then process the folder. The scan never catalogues this folder.</p>
-    <form method="post" action="/settings/imports"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="folder">Process import folder</button></form>
-  </div>
+  <p>For many files or very large ones: put them in the library folder <code>{{ import_name }}</code> (for example through the synced library), then process the folder. The scan never catalogues this folder.</p>
+  <form method="post" action="/settings/imports"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="folder">Process import folder</button></form>
 </section>
 
 <section class="sec" id="add">
