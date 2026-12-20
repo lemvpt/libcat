@@ -94,8 +94,9 @@
         <dt>Form</dt><dd><a href="/?form={{ w.form }}">{{ w.form }}</a> · <a href="/?type={{ w.type }}">{{ w.type }}</a></dd>
         {% if w.area %}<dt>Area</dt><dd><a href="/?area={{ w.area }}">{{ w.area }} {{ areas.get(w.area, '') }}</a></dd>{% endif %}
         {% if w.language %}<dt>Language</dt><dd><a href="/?lang={{ w.language }}">{{ w.language }}</a></dd>{% endif %}
-        {% if w.doi %}<dt>DOI</dt><dd><a href="https://doi.org/{{ w.doi }}" rel="noreferrer">{{ w.doi }}</a></dd>{% endif %}
-        {% if w.isbn %}<dt>ISBN</dt><dd>{{ w.isbn }}</dd>{% endif %}
+        {% if w.doi %}{% set doi = w.doi|trim|replace('https://doi.org/', '')|replace('http://dx.doi.org/', '')|replace('doi:', '') %}
+        <dt>DOI</dt><dd><a class="ext" href="https://doi.org/{{ doi }}" target="_blank" rel="noopener noreferrer" title="Open the publication's page (via doi.org) in a new tab">{{ doi }}</a></dd>{% endif %}
+        {% if w.isbn %}<dt>ISBN</dt><dd>{% for i in w.isbn.split(',') if i.strip() %}{% set n = i|replace('-', '')|replace(' ', '')|upper %}<a class="ext" href="https://openlibrary.org/isbn/{{ n|urlencode }}" target="_blank" rel="noopener noreferrer" title="Open this edition's page at Open Library in a new tab">{{ i.strip() }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
         {% if admin %}<dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
         <dt>Cite key</dt><dd>{{ w.citekey }}</dd>{% endif %}
         {% if themes %}<dt>Themes</dt><dd><span class="taglist">{% for t in themes %}<a class="chip" href="/?theme={{ t.id }}">{{ t.label }}</a>{% endfor %}</span></dd>{% endif %}

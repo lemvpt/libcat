@@ -575,3 +575,5 @@ code.big{white-space:nowrap}
 .fill-ref textarea{flex:1 1 320px;min-height:var(--ctl)}
 .fill-ref .fill-form{align-items:flex-start}
 .fill-tbl td.pre{white-space:pre-line}
+
+.meta a.ext::after{content:' \2197';font-size:.85em;color:var(--faint)}
