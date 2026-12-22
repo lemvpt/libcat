@@ -1,4 +1,5 @@
 /* Biblioteca — layout and type follow the Dossier de Estudo: Barlow, fixed index rail, hairline rules, one accent.
+   Light mode: warm off-white background, dark gray text (no pure white or black).
    Accent #00A8F0. On white it reaches 2.7:1, too low for text, so light mode uses #0074AB (5.1:1) for all accent
    text and focus rings and keeps #00A8F0 for large decorative marks only. On the dark background #00A8F0 is 6.9:1. */
 @import url(/static/fonts/barlow.css);
@@ -7,7 +8,7 @@ body{margin:0}
 img{max-width:100%}
 [hidden]{display:none!important}
 :root{
-  --bg:#ffffff;--fg:#1f1e21;--muted:#58565c;--faint:#8a878f;--rule:#1f1e21;--hair:#e3e1e5;--soft:#f5f4f6;
+  --bg:#faf8f4;--fg:#383735;--muted:#635f5a;--faint:#8a8680;--rule:#383735;--hair:#e4e0d8;--soft:#f2efe9;
   --brand:#00A8F0;--accent:#0074AB;--on-accent:#ffffff;--danger:#b3261e;--ok:#1e7a3c;--warn:#8a5a00;
   --font:"Barlow","Helvetica Neue",Helvetica,Arial,sans-serif;
   --s1:8px;--s2:16px;--s3:24px;--s4:32px;--s6:48px;--s8:64px;--s12:96px;
@@ -330,7 +331,7 @@ legend{padding:0}
 .tones{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .tones button{appearance:none;font:inherit;font-size:13px;font-weight:600;padding:8px 6px;border:1px solid var(--hair);border-radius:var(--r);cursor:pointer;background:var(--bg);color:var(--fg)}
 .tones button[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px}
-.tones .t-light{background:#fff;color:#1f1e21}.tones .t-sepia{background:#f4ecd8;color:#4f3d2c}.tones .t-gray{background:#d8d6d2;color:#202022}
+.tones .t-light{background:#faf8f4;color:#383735}.tones .t-sepia{background:#f4ecd8;color:#4f3d2c}.tones .t-gray{background:#d8d6d2;color:#202022}
 .tones .t-dark{background:#151417;color:#e6e4e8}.tones .t-black{background:#000;color:#c9c7cc}
 .reader:fullscreen{background:var(--bg)}
 @media (max-width:620px){.reader-bar{gap:var(--s1);padding:8px var(--gut)}.reader-nav input[type=range]{width:84px}}

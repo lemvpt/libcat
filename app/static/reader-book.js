@@ -20,7 +20,7 @@ const siteDark = () => {
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
 const TONES = {
-  light: ['#ffffff', '#1f1e21', '#0074AB'], sepia: ['#f4ecd8', '#4f3d2c', '#8a4b14'], gray: ['#d8d6d2', '#202022', '#0b4f7a'],
+  light: ['#faf8f4', '#383735', '#0074AB'], sepia: ['#f4ecd8', '#4f3d2c', '#8a4b14'], gray: ['#d8d6d2', '#202022', '#0b4f7a'],
   dark: ['#151417', '#e6e4e8', '#00A8F0'], black: ['#000000', '#c9c7cc', '#00A8F0'],
 };
 const tone = () => TONES[opts.tone] || (siteDark() ? TONES.dark : null);
