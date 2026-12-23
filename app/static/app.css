@@ -599,11 +599,11 @@ code.big{white-space:nowrap}
 .meta a.ext::after{content:' \2197';font-size:.85em;color:var(--faint)}
 
 /* ---------- desktop: line the page up with the search field in the left column ----------
-   --field-top is where the search box starts (rail padding, site title, gap); its text sits on a baseline
-   --field-base below that. Content starts level with the box; big titles share the baseline of its text.
+   --field-top is where the search box starts (rail padding, site title, gap); it is
+   --field-base tall. Content starts level with the top of the box; big titles stand on its bottom edge.
    (Barlow's baseline is .95em below the top of a line set at 1.1.) */
 @media (min-width:901px){
-  .main{--field-top:calc(var(--s4) + 34px + var(--s3));--field-base:25px;padding-top:var(--field-top)}
+  .main{--field-top:calc(var(--s4) + 34px + var(--s3));--field-base:40px;padding-top:var(--field-top)}
   .head h1,.rec-head h1{margin-top:calc(var(--field-base) - .95em)}
   .head .crumbs{margin-top:-37px}      /* the folder path sits above the title */
   .rec:has(> .mode){margin-top:calc(-1 * var(--s4))}      /* View / Edit sits above the cover, in the row gap */
