@@ -8,7 +8,7 @@
 </header>
 {% if subs %}
 <ul class="dirs">
-  {% for name, d in subs %}<li><a href="/folders?path={{ ((fpath ~ "/") if fpath else "")|urlencode }}{{ name|urlencode }}"><span>{{ name }}</span><span class="n">{{ d.n }} · {{ human_size(d.size) }}</span></a></li>{% endfor %}
+  {% for name, d in subs %}<li><a href="/folders?path={{ ((fpath ~ "/") if fpath else "")|urlencode }}{{ name|urlencode }}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 15V5.2a1.2 1.2 0 0 1 1.2-1.2h3.6l1.9 2.2h7.1a1.2 1.2 0 0 1 1.2 1.2V15a1.2 1.2 0 0 1-1.2 1.2H3.7A1.2 1.2 0 0 1 2.5 15z"/></svg><span>{{ name }}</span><span class="n">{{ d.n }} · {{ human_size(d.size) }}</span></a></li>{% endfor %}
 </ul>
 {% endif %}
 {% if here %}

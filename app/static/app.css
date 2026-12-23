@@ -304,7 +304,7 @@ legend{padding:0}
 .dirs a{display:flex;justify-content:space-between;gap:var(--s1);padding:12px 0;border-bottom:1px solid var(--hair);text-decoration:none;font-weight:600}
 .dirs a:hover{color:var(--accent)}
 .dirs a .n{font-weight:400;color:var(--faint);font-size:13px}
-.dirs a::before{content:"";width:14px;height:11px;border:1.5px solid var(--faint);border-top-width:3px;margin-right:10px;align-self:center;flex:none}
+.dirs a svg{width:20px;height:20px;margin:2px 2px 0 0;flex:none;fill:var(--accent);fill-opacity:.16;stroke:var(--accent);stroke-width:1.5;stroke-linejoin:round}
 .dirs a span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
 
 /* ---------- reader ---------- */
