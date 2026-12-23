@@ -5,7 +5,7 @@
 <article class="rec">
   {% if admin %}
   <div class="mode">
-    {% if msg %}<span class="copied" role="status">{{ msg }}</span>{% endif %}
+    {% include '_msg.html' %}
     <div class="seg" role="group" aria-label="Mode">
       <a href="/w/{{ w.id }}" {% if not editing %}aria-current="true"{% endif %}>View</a>
       <a href="/w/{{ w.id }}?edit=1" {% if editing %}aria-current="true"{% endif %}>Edit</a>
@@ -38,7 +38,7 @@
     <p><b>Import waiting for approval</b>{% if imp.state not in ('ready', 'error', 'refused') %} · {{ imp.state }}…{% endif %}
       <span class="muted">· from {{ imp.orig_name }} · found by {{ imp_details.source or '—' }}{% if imp_details.ocr %}, text read by OCR{% endif %}{% if imp.confidence is not none %} · confidence {{ (imp.confidence * 100)|round|int }}%{% endif %}</span></p>
     {% if imp_warn %}<ul class="imp-warn">{% for x in imp_warn %}<li {% if x.startswith('!') %}class="bad"{% endif %}>{{ x.lstrip('!') }}</li>{% endfor %}</ul>{% endif %}
-    {% if imp.message and not imp.message.startswith('actor:') %}<p class="bad">{{ imp.message }}</p>{% endif %}
+    {% if imp.message and not imp.message.startswith('actor:') %}<p class="balloon err">{{ imp.message }}</p>{% endif %}
     <p class="muted">Approving moves the file to <code>{{ target_folder }}/</code> with the standard name{% if w.vis_after == 'hidden' %}, as a hidden record{% endif %}.</p>
     {% if not editing and imp.state in ('ready', 'error', 'refused') %}
     <form class="ctl-row" method="post" action="/settings/imports"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ imp.id }}"><input type="hidden" name="next" value="/settings/imports">
@@ -60,7 +60,7 @@
 
     <section aria-labelledby="h-files">
       <h2 class="label" id="h-files">Files</h2>
-      {% if not files %}<p class="muted">No file attached to this record.</p>{% endif %}
+      {% if not files %}<p class="balloon">No file attached to this record.</p>{% endif %}
       <ul class="filelist">
         {% for f in files %}
         <li class="file">

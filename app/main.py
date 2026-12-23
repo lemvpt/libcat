@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import auth, cite, config, db, files, importer, search, jobs, tools
+from . import auth, cite, config, db, files, importer, palette, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
@@ -51,6 +51,7 @@ async def csrf_error(request: Request, exc: CSRFError):
     return Response('Invalid or expired form. Go back, reload the page and try again.', 403)
 app.mount('/static', StaticFiles(directory=HERE / 'static'), name='static')
 tpl = Jinja2Templates(directory=HERE / 'templates')
+tpl.env.globals.update(asset_v=asset_v, highlight=palette.current, highlight_css=palette.css)
 log = logging.getLogger('ler')
 
 
@@ -280,7 +281,8 @@ async def http_error(request: Request, exc: HTTPException):
 # ---------------------------------------------------------------- login
 @app.get('/favicon.ico')
 def favicon():
-    return FileResponse(HERE / 'static' / 'favicon.svg', media_type='image/svg+xml', headers={'Cache-Control': 'public, max-age=86400'})
+    svg = (HERE / 'static' / 'favicon.svg').read_text().replace('#0082c4', palette.shades(palette.current())['icon'])
+    return Response(svg, media_type='image/svg+xml', headers={'Cache-Control': 'public, max-age=86400'})
 
 
 @app.get('/healthz')
@@ -354,16 +356,46 @@ def series_list(request: Request):
     return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows))
 
 
+def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=None, group=None):
+    """The authors, themes and tags lists. `sorts` maps ?sort= to (label, key of the row or None for A–Z); newest or
+    largest first, names without a value last. `extra` maps a sort to the text shown next to the record count."""
+    sort = request.query_params.get('sort')
+    sort = sort if sort in sorts else 'name'
+    fold = lambda r: unicodedata.normalize('NFKD', r[name]).encode('ascii', 'ignore').decode().lower().lstrip(" '\"(")
+    rows = sorted(rows, key=fold)
+    col = sorts[sort][1]
+    if col:
+        rows = sorted([r for r in rows if r[col]], key=lambda r: r[col], reverse=True) + [r for r in rows if not r[col]]
+    show = (extra or {}).get(sort, lambda r: '')
+    item = lambda r: (r[name], r['n'], href(r), show(r))
+    groups = [(label, [item(r) for r in rows if test(r)]) for label, test in group] if group else None
+    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind=kind, heading=heading, noun=noun, groups=groups,
+                                items=[item(r) for r in rows], sort=sort, sorts=[(k, v[0]) for k, v in sorts.items()]))
+
+
+BY_NAME = {'name': ('Alphabetical', None), 'count': ('Record count', 'n')}
+
+
 @app.get('/authors', response_class=HTMLResponse)
 def authors_index(request: Request):
-    """Every author/editor name with the number of records that list it, sorted by family name."""
-    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
-    rows = db.get().execute(f'''SELECT trim(j.value) name, count(DISTINCT w.id) n FROM works w, json_each(w.authors) j
-        WHERE trim(j.value) <> '' {vis} GROUP BY trim(j.value) COLLATE NOCASE''').fetchall()
-    key = lambda r: unicodedata.normalize('NFKD', r['name']).encode('ascii', 'ignore').decode().lower().lstrip(" '\"(")
-    items = [(r['name'], r['n'], '/?' + qs({}, author='"' + r['name'].replace('"', '') + '"')) for r in sorted(rows, key=key)]
-    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind='authors', heading='Authors', items=items, groups=None,
-                                noun='author'))
+    """Every author/editor name with the number of records that list it. "Read" is the signed-in user's own reading;
+    "shared" comes from the activity log and is offered to administrators, who make the share links."""
+    admin = is_admin(request)
+    vis = "AND w.visibility<>'pending'" if admin else "AND w.visibility='public'"
+    rows = db.get().execute(f'''SELECT trim(j.value) name, count(DISTINCT w.id) n, max(w.date_added) added, max(w.year) published,
+            max(r.at) read, max(s.at) shared
+        FROM works w JOIN json_each(w.authors) j
+        LEFT JOIN reads r ON r.work_id=w.id AND r.user_id=?
+        LEFT JOIN (SELECT CAST(substr(target, 6) AS INTEGER) wid, max(at) at FROM audit WHERE action='share-create' GROUP BY 1) s ON s.wid=w.id
+        WHERE trim(j.value) <> '' {vis} GROUP BY trim(j.value) COLLATE NOCASE''', (request.state.user['id'],)).fetchall()
+    sorts = {**BY_NAME, 'added': ('Date added', 'added'), 'published': ('Recently published', 'published'),
+             'read': ('Recently read', 'read')}
+    if admin:
+        sorts['shared'] = ('Recently shared', 'shared')
+    day = lambda k: lambda r: (str(r[k]) if r[k] else '')[:10]
+    return _index_page(request, 'authors', 'Authors', 'author', rows, 'name',
+                       lambda r: '/?' + qs({}, author='"' + r['name'].replace('"', '') + '"'), sorts,
+                       extra={k: day(k) for k in ('added', 'published', 'read', 'shared')})
 
 
 @app.get('/themes', response_class=HTMLResponse)
@@ -371,20 +403,17 @@ def themes_index(request: Request):
     vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT t.id, t.label, t.form, count(DISTINCT w.id) n FROM themes t
         LEFT JOIN work_themes wt ON wt.theme_id=t.id LEFT JOIN works w ON w.id=wt.work_id {vis}
-        GROUP BY t.id ORDER BY t.label COLLATE NOCASE''').fetchall()
-    groups = [(label, [(r['label'], r['n'], '/?theme=' + r['id']) for r in rows if (r['form'] == 'fiction') == (form == 'fiction')])
-              for form, label in (('non-fiction', 'Non-fiction'), ('fiction', 'Fiction genres'))]
-    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind='themes', heading='Themes', groups=groups,
-                                items=[i for _, g in groups for i in g], noun='theme'))
+        GROUP BY t.id''').fetchall()
+    return _index_page(request, 'themes', 'Themes', 'theme', rows, 'label', lambda r: '/?theme=' + r['id'], BY_NAME,
+                       group=[('Non-fiction', lambda r: r['form'] != 'fiction'), ('Fiction genres', lambda r: r['form'] == 'fiction')])
 
 
 @app.get('/tags', response_class=HTMLResponse)
 def tags_index(request: Request):
     vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
-        JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id ORDER BY t.name COLLATE NOCASE''').fetchall()
-    items = [(r['name'], r['n'], f"/?tag={r['id']}") for r in rows]
-    return tpl.TemplateResponse(request, 'index.html', ctx(request, kind='tags', heading='Tags', items=items, groups=None, noun='tag'))
+        JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id''').fetchall()
+    return _index_page(request, 'tags', 'Tags', 'tag', rows, 'name', lambda r: f"/?tag={r['id']}", BY_NAME)
 
 
 @app.get('/folders', response_class=HTMLResponse)
@@ -613,7 +642,7 @@ async def record_files(request: Request, wid: int):
         log.warning('file action %s on work %s failed: %s', action, wid, e)
         msg = f'Failed: {e}'
     bust_nav()
-    return RedirectResponse(f'/w/{wid}?edit=1&msg=' + quote(msg), 303)
+    return RedirectResponse(f'/w/{wid}?edit=1&msg=' + quote(msg) + ('&err=1' if msg.startswith('Failed') or 'not renamed' in msg else ''), 303)
 
 
 @app.post('/w/{wid}/delete')
@@ -763,6 +792,10 @@ def reader(request: Request, fid: int):
     kind = config.VIEWABLE.get((f['filetype'] or '').lower())
     if not kind:
         return RedirectResponse(f'/f/{fid}?dl=1', 303)
+    if w:                       # for "Recently read" in the authors list
+        with db.tx() as c:
+            c.execute('INSERT INTO reads(user_id,work_id,at) VALUES (?,?,?) ON CONFLICT(user_id,work_id) DO UPDATE SET at=excluded.at',
+                      (request.state.user['id'], w['id'], auth.now()))
     return tpl.TemplateResponse(request, 'reader.html', ctx(request, f=f, w=w, kind=kind))
 
 
@@ -863,13 +896,13 @@ def account_post(request: Request, current: str = Form(''), new: str = Form(''),
     try:
         auth.ph.verify(u['pw_hash'], current)
     except Exception:
-        return RedirectResponse('/account?msg=' + quote('Current password is wrong'), 303)
+        return RedirectResponse('/account?err=1&msg=' + quote('Current password is wrong'), 303)
     if new != new2:
-        return RedirectResponse('/account?msg=' + quote('The new passwords do not match'), 303)
+        return RedirectResponse('/account?err=1&msg=' + quote('The new passwords do not match'), 303)
     try:
         auth.set_password(u['id'], new)
     except ValueError as e:
-        return RedirectResponse('/account?msg=' + quote(str(e)), 303)
+        return RedirectResponse('/account?err=1&msg=' + quote(str(e)), 303)
     auth.end_sessions(u['id'], keep_token=request.cookies.get(auth.COOKIE))
     audit(request, 'password', f"user:{u['id']}", 'changed own password')
     return RedirectResponse('/account?msg=' + quote('Password changed. Other sessions were signed out.'), 303)

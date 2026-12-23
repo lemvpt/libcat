@@ -21,6 +21,12 @@ def get(path, expect=200):
     return body.decode('utf-8', 'replace')
 
 
+def has(path, text):
+    if text not in get(path):
+        print('FAIL', path, 'lacks', text)
+        fails.append((path, 'lacks', text))
+
+
 def post(path, data):
     req = urllib.request.Request(base + path, data=urllib.parse.urlencode(data).encode(), method='POST')
     try:
@@ -44,12 +50,19 @@ code, _ = post('/settings/catalog/options', {'site_title': 'LIBCAT', 'cite_sente
 print('csrf post', code)
 code, _ = post('/settings/catalog/options', {'csrf': csrf, 'site_title': 'LIBCAT', 'cite_sentence_case': '1'})
 print('csrf post ok', code)
+post('/settings/catalog/options', {'csrf': csrf, 'cite_sentence_case': '1', 'highlight': '#ffe600'})
+has('/settings/options', '--accent-l:#7a6e00')
+post('/settings/catalog/options', {'csrf': csrf, 'cite_sentence_case': '1', 'highlight': 'red;}</style>'})
+has('/settings/options', '--accent-l:#7a6e00')          # refused, colour unchanged
+post('/settings/catalog/options', {'csrf': csrf, 'cite_sentence_case': '1', 'highlight': '#ffe600', 'highlight_reset': '1'})
+has('/settings/options', '--accent-l:#0074ab')
 
 for path in ['/?view=gallery', '/?view=list', '/?q=avatar', '/?q=merleau-ponty', '/?q=%22virtual+worlds%22+-second',
              '/?form=fiction', '/?ft=epub', '/?ft=cbr&ft=cbz', '/?theme=virtual-worlds&theme=avatars-identity', '/?tag=1',
              '/?author=turkle&sort=year', '/?year_from=1990&year_to=2000&sort=added&dir=asc', '/?added_from=2015-01-01&added_to=2016-12-31',
              '/?folder=11%20Comics/Transmetropolitan', '/?series=1', '/?q=%22unbalanced', '/?q=*', '/?q=a:b(c)',
-             '/search', '/authors', '/themes', '/tags', '/series', '/folders', '/folders?path=02%20Art', '/folders?path=90%20Personal',
+             '/search', '/authors', '/authors?sort=count', '/authors?sort=added', '/authors?sort=published', '/authors?sort=read', '/authors?sort=shared', '/authors?sort=x',
+             '/themes', '/themes?sort=count', '/tags', '/tags?sort=count', '/series', '/folders', '/folders?path=02%20Art', '/folders?path=90%20Personal',
              '/account', '/settings', '/settings/catalog', '/settings/review', '/settings/review?q=a&page=2', '/settings/authors', '/settings/authors?q=bail', '/settings/unlinked', '/settings/missing', '/settings/filetypes', '/settings/export', '/settings/maintenance', '/settings/bin', '/settings/options', '/settings/shares', '/settings/imports', '/w/1999?edit=1', '/?vis=pending', '/settings/users/new', '/settings/users/signins', '/settings/log', '/settings/log?level=ALL', '/favicon.ico', '/settings/themes', '/settings/themes?edit=scifi', '/settings/tags', '/settings/users',
              '/settings/diagnostics', '/settings/diagnostics?level=ALL', '/settings/activity', '/settings/catalog/bulk?ft=djvu',
              '/settings/bin/redundant%20copies', '/export/works.csv', '/export/files.csv', '/export/results.csv?ft=epub',

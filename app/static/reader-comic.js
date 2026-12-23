@@ -51,6 +51,6 @@
       if (e.key === 'ArrowRight' || (e.key === ' ' && !scroll)) { e.preventDefault(); show(cur + 1); }
     });
   }).catch(err => {
-    stage.innerHTML = '<p style="padding:2rem">This archive could not be opened. Use Download instead.</p>';
+    stage.innerHTML = '<p class="balloon err" style="margin:2rem">This archive could not be opened. Use Download instead.</p>';
   });
 })();

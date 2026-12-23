@@ -144,7 +144,7 @@
           const j = s[n];
           const st = j.running ? `running ${j.progress || ''}` : `${j.message || ''} · ${j.finished || ''}`;
           return `<div class="job"><b>${n}</b> · ${st.replace(/</g, '&lt;')}</div>`;
-        }).join('') : '<div class="job">No jobs run since the app started.</div>';
+        }).join('') : '<p class="balloon">No jobs run since the app started.</p>';
         if (names.some(n => s[n].running)) setTimeout(poll, 2000);
       } catch (e) {}
     };
@@ -248,7 +248,7 @@
       try {
         const r = await postJSON(fill.dataset.url, { ref: q });
         const d = await r.json();
-        if (!r.ok) { out.innerHTML = `<p class="bad">${esc(d.error || 'Nothing found')}</p>`; return; }
+        if (!r.ok) { out.innerHTML = `<p class="balloon err">${esc(d.error || 'Nothing found')}</p>`; return; }
         out.innerHTML = `<p class="muted">Found in ${esc(d.source)}. Tick what to use.</p>
           <div class="tbl-wrap"><table class="tbl fill-tbl"><thead><tr><th></th><th>Field</th><th>Found</th><th>Now</th></tr></thead><tbody>
           ${d.fields.map(x => `<tr><td><input type="checkbox" value="${esc(x.key)}" ${String(x.new) !== String(x.cur) ? 'checked' : ''} aria-label="Use ${esc(x.label)}"></td>
@@ -270,7 +270,7 @@
           });
           b.closest('.ctl-row').insertAdjacentHTML('beforeend', `<span class="muted">${n} field${n === 1 ? '' : 's'} filled: check, then Save.</span>`);
         }));
-      } catch (err) { out.innerHTML = '<p class="bad">The lookup failed.</p>'; }
+      } catch (err) { out.innerHTML = '<p class="balloon err">The lookup failed.</p>'; }
     });
   }
 })();

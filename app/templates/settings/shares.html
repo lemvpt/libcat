@@ -24,6 +24,6 @@
     <form method="post" action="/settings/shares" data-confirm="Revoke every active share link?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small danger" name="action" value="revoke_all">Revoke all</button></form>
     <form method="post" action="/settings/shares"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="action" value="clear">Remove expired and revoked from the list</button></form>
   </div>
-  {% else %}<p class="faint">No share links yet.</p>{% endif %}
+  {% else %}<p class="balloon">No share links yet.</p>{% endif %}
 </section>
 {% endblock %}

@@ -29,8 +29,8 @@
   {% endif %}
 </header>
 
-{% if request.query_params.get('msg') %}<p class="msg" role="status">{{ request.query_params.get('msg') }}</p>{% endif %}
-{% if err %}<p class="msg err">The search could not be read. Try fewer special characters.</p>{% endif %}
+{% with msg=request.query_params.get('msg') %}{% include '_msg.html' %}{% endwith %}
+{% if err %}<p class="balloon err" role="alert">The search could not be read. Try fewer special characters.</p>{% endif %}
 
 <div class="toolbar">
   <form method="get" action="/" class="inline">
@@ -61,7 +61,7 @@
 </div>
 
 {% if not rows %}
-  <p class="muted">Nothing found. {% if chips %}<a href="/">Clear the filters</a> or try the <a href="/search">advanced search</a>.{% endif %}</p>
+  <p class="balloon">Nothing found. {% if chips %}<a href="/">Clear the filters</a> or try the <a href="/search">advanced search</a>.{% endif %}</p>
 {% elif view == 'gallery' %}
   <ol class="grid">
     {% for w in rows %}

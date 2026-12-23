@@ -35,6 +35,6 @@
     {% endfor %}
   </div>
   {% if nshown > groups|length %}<p class="faint">Showing {{ groups|length }} of {{ nshown }}. Merge or filter to see more.</p>{% endif %}
-  {% else %}<p class="faint">{{ 'Nothing matches.' if q else 'No variant spellings found.' }}</p>{% endif %}
+  {% else %}<p class="balloon">{{ 'Nothing matches.' if q else 'No variant spellings found.' }}</p>{% endif %}
 </section>
 {% endblock %}

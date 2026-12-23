@@ -3,12 +3,14 @@ import json, os, platform, re, shutil, sqlite3, subprocess, sys
 from urllib.parse import quote
 from fastapi import Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from . import auth, config, db, files, importer, jobs, search, tools
+from . import auth, config, db, files, importer, jobs, palette, search, tools
 from .db import jl
 
 
-def back(url, msg):
-    return RedirectResponse(f"{url}{'&' if '?' in url else '?'}msg={quote(msg)}", 303)
+def back(url, msg, err=False):
+    """Back to a page with a message for its balloon; err (or a partial failure in the text) makes the balloon red."""
+    err = err or msg.startswith('Failed') or 'not renamed' in msg
+    return RedirectResponse(f"{url}{'&' if '?' in url else '?'}msg={quote(msg)}{'&err=1' if err else ''}", 303)
 
 
 def register(app, tpl, ctx, need_admin, audit, bust_nav):
@@ -106,7 +108,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/options', response_class=HTMLResponse)
     def s_options_page(request: Request):
-        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'))
+        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'), default_colour=palette.DEFAULT)
 
     @app.post('/settings/catalog/job')
     def s_job(request: Request, job: str = Form('')):
@@ -117,7 +119,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             n = jobs.clear_failed_covers()
             job = 'covers'
         if job not in fns:
-            return back('/settings/maintenance', 'Unknown job')
+            return back('/settings/maintenance', 'Unknown job', err=True)
         started = jobs.start(job, fns[job])
         audit(request, 'job', job, '')
         bust_nav()
@@ -198,7 +200,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         elif action == 'attach':
             wid = search.to_int(f.get('work_id'))
             if not wid or not con.execute('SELECT 1 FROM works WHERE id=?', (wid,)).fetchone():
-                return back('/settings/unlinked', 'Give the id of an existing record (the number in its address /w/…)')
+                return back('/settings/unlinked', 'Give the id of an existing record (the number in its address /w/…)', err=True)
             with db.tx() as c:
                 for fid in ids:
                     c.execute("INSERT OR IGNORE INTO work_files(work_id,file_id,role) VALUES (?,?,'alternative')", (wid, fid)); n += 1
@@ -248,7 +250,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         f = await request.form()
         ids = [search.to_int(x) for x in (f.get('ids') or '').split(',') if search.to_int(x)]
         if (f.get('confirm') or '').strip().upper() != 'DELETE':
-            return back('/settings/review' if f.get('from') == 'review' else '/', 'Bulk delete cancelled: type DELETE to confirm')
+            return back('/settings/review' if f.get('from') == 'review' else '/', 'Bulk delete cancelled: type DELETE to confirm', err=True)
         moved = jobs.delete_works(ids, with_files=bool(f.get('with_files')), user=request.state.user['username'])
         audit(request, 'bulk-delete', 'works', {'ids': ids[:500], 'count': len(ids), 'files_to_bin': moved})
         bust_nav()
@@ -258,27 +260,33 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def s_bin_group(request: Request, group: str):
         need_admin(request)
         if '/' in group or group.startswith('.'):
-            return back('/settings/bin', 'Invalid folder')
+            return back('/settings/bin', 'Invalid folder', err=True)
         return page(request, 'bin', group=group, items=jobs.bin_list(group))
 
     @app.post('/settings/bin/empty')
     def s_bin_empty(request: Request, group: str = Form(''), confirm: str = Form('')):
         need_admin(request)
         if confirm.strip().upper() != 'EMPTY':
-            return back('/settings/bin', 'Not emptied: type EMPTY to confirm')
+            return back('/settings/bin', 'Not emptied: type EMPTY to confirm', err=True)
         if group and ('/' in group or group.startswith('.')):
-            return back('/settings/bin', 'Invalid folder')
+            return back('/settings/bin', 'Invalid folder', err=True)
         n = jobs.empty_bin(group or None)
         audit(request, 'empty-bin', group or 'all', f'{n} files permanently deleted')
         return back('/settings/bin', f'{n} files permanently deleted from the BIN')
 
     @app.post('/settings/catalog/options')
-    def s_options(request: Request, site_title: str = Form(''), cite_sentence_case: str = Form('0')):
+    def s_options(request: Request, site_title: str = Form(''), cite_sentence_case: str = Form('0'), highlight: str = Form(''),
+                  highlight_reset: str = Form('')):
         need_admin(request)
+        colour = palette.DEFAULT if highlight_reset else palette.valid(highlight)
+        if highlight and not colour:
+            return back('/settings/options', 'The highlight colour must be a code like #00a8f0', err=True)
+        if colour:
+            db.set_setting('highlight', colour)
         if site_title.strip():
             db.set_setting('site_title', site_title.strip()[:60])
         db.set_setting('cite_sentence_case', '1' if cite_sentence_case == '1' else '0')
-        audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case})
+        audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case, 'highlight': colour})
         return back('/settings/options', 'Options saved')
 
     # ------------------------------------------------------------ share links
@@ -336,7 +344,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                 if not tid:
                     tid = re.sub(r'[^a-z0-9]+', '-', g('label').lower()).strip('-')[:40]
                     if not tid:
-                        return back('/settings/themes', 'A theme needs a name')
+                        return back('/settings/themes', 'A theme needs a name', err=True)
                 c.execute('''INSERT INTO themes(id,label,form,keywords) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                              label=excluded.label, form=excluded.form, keywords=excluded.keywords''',
                           (tid, g('label') or tid, g('form') if g('form') in config.FORMS else 'non-fiction', json.dumps(kws, ensure_ascii=False)))
@@ -460,7 +468,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             msg = f'Failed: {e}'
         audit(request, f'user-{action}', f'user:{uid or g("username")}', g('role'))
         if action.startswith('yearly'):
-            return RedirectResponse(f'/settings/users?msg={quote(msg)}#yearly', 303)
+            return RedirectResponse(f"/settings/users?msg={quote(msg)}{'&err=1' if msg.startswith('Failed') else ''}#yearly", 303)
         return back('/settings/users/new' if action == 'add' and msg.startswith('Failed') else '/settings/users', msg)
 
     # ------------------------------------------------------------ diagnostics
@@ -555,7 +563,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         action = g('action')
         back_url = '/settings/review' + (f"?q={quote(g('q'))}" if g('q') else '')
         if not ids:
-            return back(back_url, 'Nothing selected: tick the records first')
+            return back(back_url, 'Nothing selected: tick the records first', err=True)
         con = db.get()
         renamed, problems, n = 0, [], 0
         if action == 'delete':
@@ -647,7 +655,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             return back('/settings/authors', 'Suggestion dismissed: these names stay separate')
         canonical = (f.get('custom') or '').strip() or (f.get('canonical') or '').strip()
         if not canonical:
-            return back('/settings/authors', 'Choose the spelling to keep')
+            return back('/settings/authors', 'Choose the spelling to keep', err=True)
         wids = tools.merge_authors(variants, canonical)
         audit(request, 'authors-merge', 'authors', {'variants': variants, 'into': canonical, 'works': wids[:200]})
         renamed = 0
@@ -796,7 +804,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
         if action == 'attach':
             target = search.to_int(f.get('target'))
             if not target or not con.execute("SELECT 1 FROM works WHERE id=? AND visibility<>'pending'", (target,)).fetchone():
-                return back('/settings/imports', 'Give the number of an existing record to add the file to')
+                return back('/settings/imports', 'Give the number of an existing record to add the file to', err=True)
             importer.queue(ids[:1], 'attach', user, {'attach_to': target})
             return back('/settings/imports', f'Adding the file to record {target} as another version')
         return back('/settings/imports', 'Nothing to do')

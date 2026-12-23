@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS imports (id INTEGER PRIMARY KEY, work_id INTEGER, fil
 CREATE TABLE IF NOT EXISTS http_cache (url TEXT PRIMARY KEY, status INTEGER, body TEXT, fetched_at TEXT);
 CREATE TABLE IF NOT EXISTS shares (id INTEGER PRIMARY KEY, token_hash TEXT UNIQUE, file_id INTEGER, work_id INTEGER,
   created_by TEXT, created_at TEXT, expires_at TEXT, revoked INTEGER DEFAULT 0, downloads INTEGER DEFAULT 0, last_at TEXT);
+CREATE TABLE IF NOT EXISTS reads (user_id INTEGER, work_id INTEGER, at TEXT, PRIMARY KEY (user_id, work_id));
+CREATE TRIGGER IF NOT EXISTS reads_work AFTER DELETE ON works BEGIN DELETE FROM reads WHERE work_id=old.id; END;
+CREATE TRIGGER IF NOT EXISTS reads_user AFTER DELETE ON users BEGIN DELETE FROM reads WHERE user_id=old.id; END;
+CREATE INDEX IF NOT EXISTS reads_by_work ON reads(work_id);
 CREATE INDEX IF NOT EXISTS works_year ON works(year);
 CREATE INDEX IF NOT EXISTS works_added ON works(date_added);
 CREATE INDEX IF NOT EXISTS works_form ON works(form);

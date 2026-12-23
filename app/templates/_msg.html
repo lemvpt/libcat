@@ -1,0 +1,1 @@
+{% if msg %}<p class="balloon{% if request.query_params.get('err') %} err{% endif %}" role="{{ 'alert' if request.query_params.get('err') else 'status' }}">{{ msg }}</p>{% endif %}

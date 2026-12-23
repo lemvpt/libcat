@@ -7,8 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>{{ w.title if w else f.name }} · {{ site }}</title>
 <script src="/static/theme.js"></script>
-<link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v={{ av }}">
+{% include '_look.html' %}
 </head>
 <body class="reader-page">
 <div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ f.name }}">

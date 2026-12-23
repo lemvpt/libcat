@@ -1,7 +1,7 @@
 {% extends 'settings/_layout.html' %}
 {% block heading %}Add records{% endblock %}
 {% block body %}
-<section class="sec" id="files">
+<section class="sec divided" id="files">
   <h2>Add files</h2>
   <p>Each file is checked for copies already in the library, read (embedded details, text of the first pages{% if ocr %}, OCR for scans{% endif %}), looked up by DOI or ISBN, and given a record with themes, tags, series and subject area. The records wait under <a href="/settings/imports">Imports</a> until you approve them; only then do the files enter the library.</p>
   <div class="drop" data-max="{{ max_mb }}">
@@ -13,13 +13,13 @@
   <p class="up-done" hidden><a class="btn small" href="/settings/imports">Review the imports</a></p>
 </section>
 
-<section class="sec">
+<section class="sec divided">
   <h2>Import folder</h2>
   <p>For many files or very large ones: put them in the library folder <code>{{ import_name }}</code> (for example through the synced library), then process the folder. The scan never catalogues this folder.</p>
   <form method="post" action="/settings/imports"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="folder">Process import folder</button></form>
 </section>
 
-<section class="sec" id="add">
+<section class="sec divided" id="add">
   <h2>Empty record</h2>
   <p>Creates an empty record and opens it in edit mode, for works without a file.</p>
   <form class="inline" method="post" action="/new">

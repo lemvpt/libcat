@@ -9,9 +9,15 @@
     <input id="idx-q" type="search" placeholder="Find {{ noun }}" autocomplete="off" data-filter="#idx-list" data-filter-count="#idx-n" autofocus>
     <span class="icon-btn" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></span>
   </div>
+  <form class="auto inline" method="get" action="/{{ kind }}">
+    <label for="sort" class="faint">Sort</label>
+    <select id="sort" name="sort">{% for k, lab in sorts %}<option value="{{ k }}" {% if k == sort %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select>
+    <button class="btn small ghost nav-apply" type="submit">Sort</button>
+  </form>
   <span class="sp"></span>
   <span class="count num" id="idx-n" data-noun="{{ noun }}">{{ '{:,}'.format(items|length) }} {{ noun if items|length == 1 else noun ~ 's' }}</span>
 </div>
+{% if sort in ('read', 'shared') and not items|selectattr(3)|list %}<p class="balloon">{{ 'Nothing read yet. Books you open in the reader are listed here first.' if sort == 'read' else 'Nothing shared yet.' }}</p>{% endif %}
 
 <div id="idx-list" class="idx">
   {% if groups %}
@@ -19,15 +25,15 @@
     <section class="idx-group" data-group>
       <h2 class="nav-g">{{ label }}</h2>
       <ul class="idx-list">
-        {% for name, n, href in g %}<li data-item><a href="{{ href }}"><span>{{ name }}</span><span class="n">{{ n }}</span></a></li>{% endfor %}
+        {% for name, n, href, x in g %}<li data-item><a href="{{ href }}"><span>{{ name }}</span><span class="n">{% if x %}<span class="idx-x">{{ x }}</span>{% endif %}<span class="idx-c">{{ n }}</span></span></a></li>{% endfor %}
       </ul>
     </section>
     {% endfor %}
   {% else %}
     <ul class="idx-list">
-      {% for name, n, href in items %}<li data-item><a href="{{ href }}"><span>{{ name }}</span><span class="n">{{ n }}</span></a></li>{% endfor %}
+      {% for name, n, href, x in items %}<li data-item><a href="{{ href }}"><span>{{ name }}</span><span class="n">{% if x %}<span class="idx-x">{{ x }}</span>{% endif %}<span class="idx-c">{{ n }}</span></span></a></li>{% endfor %}
     </ul>
   {% endif %}
-  <p class="muted idx-none" hidden>No {{ noun }} matches.</p>
+  <p class="balloon idx-none" hidden>No {{ noun }} matches.</p>
 </div>
 {% endblock %}

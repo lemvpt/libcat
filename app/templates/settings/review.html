@@ -57,6 +57,6 @@
     {% if pg < pages %}<a class="step next" href="?page={{ pg + 1 }}{% if q %}&q={{ q|urlencode }}{% endif %}">Next →</a>{% else %}<span></span>{% endif %}
   </nav>
   {% endif %}
-  {% else %}<p class="faint">{{ 'Nothing matches.' if q else 'Nothing to review.' }}</p>{% endif %}
+  {% else %}<p class="balloon">{{ 'Nothing matches.' if q else 'Nothing to review.' }}</p>{% endif %}
 </section>
 {% endblock %}

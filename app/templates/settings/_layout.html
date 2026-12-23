@@ -2,7 +2,6 @@
 {% block title %}{{ self.heading() }} · Settings · {{ site }}{% endblock %}
 {% block bodyclass %}in-settings{% endblock %}
 {% block sidenav %}
-    <a class="home-link" href="/"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5"/></svg>Home</a>
     <nav class="set-nav" aria-label="Settings">
       <h2 class="set-title">Settings</h2>
       {% for group, items in menu %}
@@ -19,6 +18,6 @@
 {% endblock %}
 {% block content %}
 <header class="head"><h1>{% block heading %}{% endblock %}</h1>{% block intro %}{% endblock %}</header>
-{% if msg %}<p class="msg" role="status">{{ msg }}</p>{% endif %}
+{% include '_msg.html' %}
 {% block body %}{% endblock %}
 {% endblock %}

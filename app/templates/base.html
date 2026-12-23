@@ -7,8 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>{% block title %}{{ site }}{% endblock %}</title>
 <script src="/static/theme.js"></script>
-<link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v={{ av }}">
+{% include '_look.html' %}
 {% block head %}{% endblock %}
 </head>
 <body class="{% block bodyclass %}{% endblock %}">

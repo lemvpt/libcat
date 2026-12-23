@@ -19,9 +19,10 @@ const siteDark = () => {
   const t = document.documentElement.getAttribute('data-theme');
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();   // the site's highlight colour
 const TONES = {
-  light: ['#faf8f4', '#383735', '#0074AB'], sepia: ['#f4ecd8', '#4f3d2c', '#8a4b14'], gray: ['#d8d6d2', '#202022', '#0b4f7a'],
-  dark: ['#151417', '#e6e4e8', '#00A8F0'], black: ['#000000', '#c9c7cc', '#00A8F0'],
+  light: ['#faf8f4', '#383735', cssVar('--accent-l')], sepia: ['#f4ecd8', '#4f3d2c', '#8a4b14'], gray: ['#d8d6d2', '#202022', `color-mix(in srgb, ${cssVar('--accent-l')} 75%, #000)`],
+  dark: ['#151417', '#e6e4e8', cssVar('--accent-d')], black: ['#000000', '#c9c7cc', cssVar('--accent-d')],
 };
 const tone = () => TONES[opts.tone] || (siteDark() ? TONES.dark : null);
 const FONTS = { serif: 'Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif', sans: 'Barlow, "Helvetica Neue", Helvetica, Arial, sans-serif' };
@@ -137,7 +138,7 @@ async function open() {
 open().catch(err => {
   stage.innerHTML = '';
   const p = document.createElement('p');
-  p.style.cssText = 'padding:2rem;max-width:60ch';
+  p.className = 'balloon err'; p.style.margin = '2rem';
   p.textContent = 'This book could not be shown in the browser (' + err.message + '). Use Download instead.';
   stage.append(p);
   console.error(err);
