@@ -32,6 +32,7 @@
 {% with msg=request.query_params.get('msg') %}{% include '_msg.html' %}{% endwith %}
 {% if err %}<p class="balloon err" role="alert">The search could not be read. Try fewer special characters.</p>{% endif %}
 
+{% if rows %}
 <div class="toolbar">
   <form method="get" action="/" class="inline">
     {% for k, v in p.items() %}{% if k not in ('sort', 'dir', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}
@@ -59,6 +60,7 @@
   <a class="icon-btn view-btn" href="/?{{ qs(p, view='gallery', page=p.page) }}" aria-label="Show as gallery" title="Show as gallery"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/></svg></a>
   {% endif %}
 </div>
+{% endif %}
 
 {% if not rows %}
   <p class="balloon">Nothing found. {% if chips %}<a href="/">Clear the filters</a> or try the <a href="/search">advanced search</a>.{% endif %}</p>

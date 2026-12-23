@@ -33,6 +33,19 @@
     d.addEventListener('toggle', () => { try { localStorage.setItem('ler-d-' + d.id, d.open ? '1' : '0'); } catch (e) {} });
   });
 
+  // buttons that open a form further down the page
+  $$('[data-toggle]').forEach(b => {
+    const box = $(b.dataset.toggle);
+    const flip = e => {
+      e.preventDefault();
+      box.hidden = !box.hidden;
+      b.setAttribute('aria-expanded', String(!box.hidden));
+      if (!box.hidden) box.querySelector('input:not([type=hidden])')?.focus();
+    };
+    b.addEventListener('click', flip);
+    b.addEventListener('keydown', e => { if (e.key === ' ') flip(e); });
+  });
+
   // checklists in the navigation submit on change
   $$('form.auto').forEach(f => f.addEventListener('change', e => { if (e.target.matches('input[type=checkbox],select')) f.requestSubmit(); }));
   $$('form.auto .nav-apply').forEach(b => b.hidden = true);

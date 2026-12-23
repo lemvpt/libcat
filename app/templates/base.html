@@ -66,6 +66,7 @@
         {% endfor %}
         <button class="btn small ghost nav-apply" type="submit">Apply</button>
       </details>
+      {% if nav.tags %}
       <details class="nav-d" id="d-tags" {% if p.tag %}open{% endif %}>
         <summary>Tags{% if p.tag %} · {{ p.tag|length }}{% endif %}</summary>
         <label class="sr-only" for="tagfilter">Filter tags</label>
@@ -77,6 +78,7 @@
         </div>
         <button class="btn small ghost nav-apply" type="submit">Apply</button>
       </details>
+      {% endif %}
     </form>
     {% endblock %}
 

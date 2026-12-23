@@ -3,6 +3,7 @@
 {% block content %}
 <header class="head"><h1>{{ heading }}</h1></header>
 
+{% if items %}
 <div class="toolbar idx-tools">
   <div class="nav-search idx-search" role="search">
     <label class="sr-only" for="idx-q">Find {{ noun }}</label>
@@ -17,8 +18,10 @@
   <span class="sp"></span>
   <span class="count num" id="idx-n" data-noun="{{ noun }}">{{ '{:,}'.format(items|length) }} {{ noun if items|length == 1 else noun ~ 's' }}</span>
 </div>
-{% if sort in ('read', 'shared') and not items|selectattr(3)|list %}<p class="balloon">{{ 'Nothing read yet. Books you open in the reader are listed here first.' if sort == 'read' else 'Nothing shared yet.' }}</p>{% endif %}
+{% else %}<p class="balloon">No {{ noun }}s yet.</p>{% endif %}
+{% if items and sort in ('read', 'shared') and not items|selectattr(3)|list %}<p class="balloon">{{ 'Nothing read yet. Books you open in the reader are listed here first.' if sort == 'read' else 'Nothing shared yet.' }}</p>{% endif %}
 
+{% if items %}
 <div id="idx-list" class="idx">
   {% if groups %}
     {% for label, g in groups %}
@@ -36,4 +39,5 @@
   {% endif %}
   <p class="balloon idx-none" hidden>No {{ noun }} matches.</p>
 </div>
+{% endif %}
 {% endblock %}

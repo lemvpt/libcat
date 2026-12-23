@@ -176,12 +176,12 @@
 
       {% if files %}
       <fieldset class="field w6"><legend class="lab">File roles</legend>
-        <table class="tbl"><thead><tr><th>Main</th><th>Role</th><th>File</th></tr></thead><tbody>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Main</th><th>Role</th><th>File</th></tr></thead><tbody>
         {% for f in files %}<tr>
           <td><input type="radio" name="primary" value="{{ f.id }}" {% if f.role == 'primary' %}checked{% endif %} aria-label="Make main file"></td>
           <td><select name="role_{{ f.id }}" aria-label="Role">{% for r in ('primary', 'alternative', 'part', 'ancillary') %}<option {% if r == f.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></td>
           <td class="wrap">{{ f.path }}</td></tr>{% endfor %}
-        </tbody></table>
+        </tbody></table></div>
       </fieldset>
       {% endif %}
       <div class="form-actions">
@@ -195,7 +195,7 @@
     <section class="box" aria-labelledby="h-fileops">
       <h2 id="h-fileops">Files on disk</h2>
       <p class="muted" style="font-size:14px">Renaming follows the library convention, <i>Author - Year - Title</i>, in the same folder. Moving to the BIN puts the file in <code>{{ '_BIN' }}/deleted from website/</code>, where it can be restored until the BIN is emptied.</p>
-      <table class="tbl"><thead><tr><th>File</th><th>Standard name</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>File</th><th>Standard name</th><th></th></tr></thead><tbody>
       {% for f in files %}<tr>
         <td class="wrap">{{ f.path }}{% if f.missing %} <span class="bad">missing</span>{% endif %}</td>
         <td class="wrap">{% if std_names[f.id] != f.path %}{{ std_names[f.id] }}{% else %}<span class="ok">already standard</span>{% endif %}</td>
@@ -204,7 +204,7 @@
           <form method="post" action="/w/{{ w.id }}/files"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}"><button class="btn small ghost" name="action" value="detach">Detach</button></form>
           {% if not f.missing %}<form method="post" action="/w/{{ w.id }}/files" data-confirm="Move this file to the BIN?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}"><button class="btn small danger" name="action" value="bin">To BIN</button></form>{% endif %}
         </span></td></tr>{% endfor %}
-      </tbody></table>
+      </tbody></table></div>
       <div class="inline">
         <form method="post" action="/w/{{ w.id }}/files" data-confirm="Rename all files of this record to the standard name?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="action" value="rename_all">Rename all to standard</button></form>
       </div>

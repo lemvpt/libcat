@@ -2,14 +2,16 @@
 {% block heading %}Author names{% endblock %}
 {% block body %}
 <section class="sec">
-  <p>Names that are probably the same person written in different ways: accents, initials, “Given Family” against “Family, Given”, or a one-letter typo. Choose the spelling to keep and merge, or dismiss a suggestion when they are different people. {{ total }} suggestions{% if ignored %} · {{ ignored }} dismissed{% endif %}.</p>
+  <p>Names that are probably the same person written in different ways: accents, initials, “Given Family” against “Family, Given”, or a one-letter typo. Choose the spelling to keep and merge, or dismiss a suggestion when they are different people. {% if total %}{{ total }} suggestion{{ '' if total == 1 else 's' }}{% endif %}{% if ignored %}{{ ' · ' if total }}{{ ignored }} dismissed{% endif %}{{ '.' if total or ignored }}</p>
+  {% if groups or q or ignored %}
   <div class="inline">
-    <form class="inline" method="get" action="/settings/authors" role="search">
+    {% if groups or q %}<form class="inline" method="get" action="/settings/authors" role="search">
       <label class="sr-only" for="aq">Filter</label><input id="aq" name="q" type="search" value="{{ q }}" placeholder="Filter names" style="width:260px;max-width:100%">
       <button class="btn small ghost" type="submit">Filter</button>{% if q %}<a class="btn small ghost" href="/settings/authors">Clear</a>{% endif %}
-    </form>
+    </form>{% endif %}
     {% if ignored %}<form method="post" action="/settings/authors"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="action" value="unignore">Show dismissed again</button></form>{% endif %}
   </div>
+  {% endif %}
   {% if groups %}
   <div class="agroups">
     {% for g in groups %}

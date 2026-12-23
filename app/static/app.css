@@ -9,8 +9,8 @@ img{max-width:100%}
 [hidden]{display:none!important}
 :root{
   --bg:#faf8f4;--fg:#383735;--muted:#635f5a;--faint:#8a8680;--rule:#383735;--hair:#e4e0d8;--soft:#f2efe9;
-  --brand:#00A8F0;--accent-l:#0074AB;--accent-d:#00A8F0;   /* replaced by the colour in Settings › Options (palette.py) */
-  --accent:var(--accent-l);--on-accent:#ffffff;--danger:#b3261e;--ok:#1e7a3c;--warn:#8a5a00;
+  --brand:#00A8F0;--accent-l:#0074AB;--accent-d:#00A8F0;--title-l:#0074AB;--title-d:#00A8F0;   /* replaced by the user's colour (palette.py) */
+  --accent:var(--accent-l);--title:var(--title-l);--on-accent:#ffffff;--danger:#b3261e;--ok:#1e7a3c;--warn:#8a5a00;
   --font:"Barlow","Helvetica Neue",Helvetica,Arial,sans-serif;
   --s1:8px;--s2:16px;--s3:24px;--s4:32px;--s6:48px;--s8:64px;--s12:96px;
   --r:4px;--side:296px;--gut:max(16px,env(safe-area-inset-left,0px));--gutR:max(16px,env(safe-area-inset-right,0px));
@@ -18,9 +18,9 @@ img{max-width:100%}
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#151417;--fg:#efedf1;--muted:#b2afb6;--faint:#8d8a93;--rule:#efedf1;--hair:#2c2a2f;--soft:#1d1c20;
-  --accent:var(--accent-d);--on-accent:#06141c;--danger:#ff8a80;--ok:#7bd88f;--warn:#f0c060;color-scheme:dark}}
+  --accent:var(--accent-d);--title:var(--title-d);--on-accent:#06141c;--danger:#ff8a80;--ok:#7bd88f;--warn:#f0c060;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#151417;--fg:#efedf1;--muted:#b2afb6;--faint:#8d8a93;--rule:#efedf1;--hair:#2c2a2f;--soft:#1d1c20;
-  --accent:var(--accent-d);--on-accent:#06141c;--danger:#ff8a80;--ok:#7bd88f;--warn:#f0c060;color-scheme:dark}
+  --accent:var(--accent-d);--title:var(--title-d);--on-accent:#06141c;--danger:#ff8a80;--ok:#7bd88f;--warn:#f0c060;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:16px;line-height:1.5;font-weight:400}
 a{color:inherit}
@@ -43,7 +43,7 @@ ul,ol{margin:0;padding:0;list-style:none}
 .side:hover,.side:focus-within{scrollbar-color:var(--faint) var(--bg)}
 .side > *{flex-shrink:0}    /* never squeeze a section: the rail scrolls instead */
 .brand{display:flex;flex-direction:column;gap:2px;text-decoration:none}
-.brand b{font-weight:700;font-size:34px;line-height:1;letter-spacing:.04em;color:var(--accent)}
+.brand b{font-weight:700;font-size:34px;line-height:1;letter-spacing:.04em;color:var(--title)}
 .brand span{font-size:13px;color:var(--muted)}
 .nav-search{position:relative;display:flex;align-items:center;border:1px solid var(--rule);border-radius:var(--r);padding-left:12px}
 .nav-search:focus-within{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:-1px}
@@ -146,7 +146,8 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .balloon{--b:color-mix(in srgb,var(--accent) 12%,var(--bg));position:relative;width:fit-content;max-width:min(64ch,100%);margin:0 0 calc(var(--s3) + 8px);padding:10px 16px;
   border-radius:12px;background:var(--b);color:var(--fg);font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .balloon::after{content:"";position:absolute;left:20px;top:calc(100% - 1px);width:16px;height:10px;background:var(--b);clip-path:polygon(0 0,100% 0,0 100%)}
-.balloon.err{--b:color-mix(in srgb,var(--danger) 14%,var(--bg))}
+.balloon.err{--b:color-mix(in srgb,var(--danger) 20%,var(--bg))}
+.balloon.err::before{content:"!";margin-right:8px;font-weight:800;color:var(--danger)}   /* told apart from a red or orange highlight */
 .balloon[hidden]{display:none}
 .mode{flex-wrap:wrap}.mode .seg{flex:none}
 .mode .balloon{margin-bottom:10px}
@@ -228,8 +229,7 @@ dl.meta a:hover{color:var(--accent);text-decoration-color:var(--accent)}
 .taglist .chip{text-transform:none;letter-spacing:0;font-weight:500;font-size:13px}
 .filelist{border-top:1px solid var(--rule)}
 .file{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:var(--s2) 0;border-bottom:1px solid var(--hair);align-items:start}
-.file .role{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
-.file .role.primary{color:var(--accent)}
+.file .role{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--fg)}
 .file .path{font-size:13px;color:var(--muted);overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:4px}
 .file .info{font-size:13px;color:var(--faint);margin-top:2px}
 .file .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
@@ -347,9 +347,9 @@ legend{padding:0}
 /* ---------- login / error ---------- */
 .solo{min-height:100vh;display:grid;place-items:center;padding:var(--s4) var(--gut)}
 .solo .card-login{width:min(380px,100%);display:flex;flex-direction:column;gap:var(--s3)}
-.solo h1{font-size:clamp(48px,9vw,96px);font-weight:200;text-transform:uppercase;color:var(--accent);line-height:.9;letter-spacing:-.01em}
+.solo h1{font-size:clamp(48px,9vw,96px);font-weight:200;text-transform:uppercase;color:var(--title);line-height:.9;letter-spacing:-.01em}
 .solo form{display:flex;flex-direction:column;gap:var(--s2)}
-.err-code{font-size:clamp(108px,17vw,216px);font-weight:200;line-height:.78;letter-spacing:-.03em;color:var(--accent);margin-bottom:var(--s3)}
+.err-code{font-size:clamp(108px,17vw,216px);font-weight:200;line-height:.78;letter-spacing:-.03em;color:var(--title);margin-bottom:var(--s3)}
 
 /* ---------- responsive ---------- */
 @media (max-width:1100px){.rec{grid-template-columns:150px minmax(0,1fr);column-gap:var(--s4)}}
@@ -422,6 +422,15 @@ legend{padding:0}
 .idx-list .n{color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums;flex:none}
 .idx-none{margin-top:var(--s2)}
 .idx-c{display:inline-block;min-width:5ch;text-align:right}
+
+/* room between the groups of a settings page: description, message, tools, list */
+@media (min-width:900px){
+  .in-settings .sec{gap:var(--s3)}
+  .in-settings .sec > h2 + p{margin-top:calc(-1 * var(--s1))}
+  .in-settings .sec > p:not(.balloon) + :is(.balloon,.inline,.ctl-row,form,details,.agroups,.tbl-wrap){margin-top:var(--s1)}
+}
+.btn[aria-expanded="true"]{background:transparent;color:var(--fg);border-color:var(--hair)}
+input[type=color]{width:56px;height:var(--ctl-s);padding:3px;border:1px solid var(--hair);border-radius:var(--r);background:var(--bg);cursor:pointer}
 
 /* sections of a page separated by a rule */
 .sec.divided + .sec.divided{border-top:1px solid var(--hair);padding-top:var(--s6)}
@@ -502,7 +511,6 @@ select:not([multiple]),input:is([type=text],[type=search],[type=number],[type=da
 .tbl.users input[type=password]{width:150px}
 .listbar{display:flex;gap:var(--s2) var(--s3);align-items:flex-start;justify-content:space-between;margin-bottom:var(--s2);flex-wrap:wrap}
 .listbar > p{margin:0;flex:1 1 320px;max-width:70ch}
-.listbar > .balloon{flex:0 1 auto;margin-bottom:10px}
 .listbar > .btn,.listbar > .ctl-row{flex:none}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:10px var(--s3);margin:var(--s2) 0;align-items:center}
 .kv dt{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -586,3 +594,17 @@ code.big{white-space:nowrap}
 .fill-tbl td.pre{white-space:pre-line}
 
 .meta a.ext::after{content:' \2197';font-size:.85em;color:var(--faint)}
+
+/* ---------- desktop: line the page up with the search field in the left column ----------
+   --field-top is where the search box starts (rail padding, site title, gap); its text sits on a baseline
+   --field-base below that. Content starts level with the box; big titles share the baseline of its text.
+   (Barlow's baseline is .95em below the top of a line set at 1.1.) */
+@media (min-width:901px){
+  .main{--field-top:calc(var(--s4) + 34px + var(--s3));--field-base:25px;padding-top:var(--field-top)}
+  .head h1,.rec-head h1{margin-top:calc(var(--field-base) - .95em)}
+  .head .crumbs{margin-top:-37px}      /* the folder path sits above the title */
+  .rec:has(> .mode){margin-top:calc(-1 * var(--s4))}      /* View / Edit sits above the cover, in the row gap */
+  .rec .mode{margin-top:calc(-1 * var(--s2));flex-wrap:nowrap}
+  .rec .mode .seg{height:32px;align-items:center}
+  .rec .mode .balloon{margin:0;padding:5px 14px;font-size:14px}   /* one line fits the row; a longer message pushes the page down */
+}

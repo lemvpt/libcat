@@ -99,10 +99,13 @@ def init():
     con.executescript(SCHEMA)
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
-                              ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT')]:
+                              ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:
             con.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')
+            if col == 'highlight':      # accounts made before the colour was a user setting keep the colour they had
+                con.execute("UPDATE users SET highlight=coalesce((SELECT value FROM settings WHERE key='highlight'), '#00a8f0')")
+                con.execute("DELETE FROM settings WHERE key='highlight'")
     con.commit()
     if con.execute('SELECT count(*) FROM works').fetchone()[0] and \
             not con.execute('SELECT count(*) FROM works_fts').fetchone()[0]:

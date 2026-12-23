@@ -50,12 +50,13 @@ code, _ = post('/settings/catalog/options', {'site_title': 'LIBCAT', 'cite_sente
 print('csrf post', code)
 code, _ = post('/settings/catalog/options', {'csrf': csrf, 'site_title': 'LIBCAT', 'cite_sentence_case': '1'})
 print('csrf post ok', code)
-post('/settings/catalog/options', {'csrf': csrf, 'cite_sentence_case': '1', 'highlight': '#ffe600'})
-has('/settings/options', '--accent-l:#7a6e00')
-post('/settings/catalog/options', {'csrf': csrf, 'cite_sentence_case': '1', 'highlight': 'red;}</style>'})
-has('/settings/options', '--accent-l:#7a6e00')          # refused, colour unchanged
-post('/settings/catalog/options', {'csrf': csrf, 'cite_sentence_case': '1', 'highlight': '#ffe600', 'highlight_reset': '1'})
-has('/settings/options', '--accent-l:#0074ab')
+post('/account/colour', {'csrf': csrf, 'highlight': '#ffe600'})
+has('/account', '--accent-l:#7a6e00')
+post('/account/colour', {'csrf': csrf, 'highlight': 'red;}</style>'})
+has('/account', '--accent-l:#7a6e00')          # refused, colour unchanged
+post('/account/colour', {'csrf': csrf, 'highlight': '#ffe600', 'reset': '1'})
+has('/account', '--brand:#ff3c00')
+has('/settings/review?q=zzzqqq', 'role="search"')      # a filter that matches nothing keeps its form, to clear it
 
 for path in ['/?view=gallery', '/?view=list', '/?q=avatar', '/?q=merleau-ponty', '/?q=%22virtual+worlds%22+-second',
              '/?form=fiction', '/?ft=epub', '/?ft=cbr&ft=cbz', '/?theme=virtual-worlds&theme=avatars-identity', '/?tag=1',
@@ -63,7 +64,7 @@ for path in ['/?view=gallery', '/?view=list', '/?q=avatar', '/?q=merleau-ponty',
              '/?folder=11%20Comics/Transmetropolitan', '/?series=1', '/?q=%22unbalanced', '/?q=*', '/?q=a:b(c)',
              '/search', '/authors', '/authors?sort=count', '/authors?sort=added', '/authors?sort=published', '/authors?sort=read', '/authors?sort=shared', '/authors?sort=x',
              '/themes', '/themes?sort=count', '/tags', '/tags?sort=count', '/series', '/folders', '/folders?path=02%20Art', '/folders?path=90%20Personal',
-             '/account', '/settings', '/settings/catalog', '/settings/review', '/settings/review?q=a&page=2', '/settings/authors', '/settings/authors?q=bail', '/settings/unlinked', '/settings/missing', '/settings/filetypes', '/settings/export', '/settings/maintenance', '/settings/bin', '/settings/options', '/settings/shares', '/settings/imports', '/w/1999?edit=1', '/?vis=pending', '/settings/users/new', '/settings/users/signins', '/settings/log', '/settings/log?level=ALL', '/favicon.ico', '/settings/themes', '/settings/themes?edit=scifi', '/settings/tags', '/settings/users',
+             '/account', '/settings', '/settings/catalog', '/settings/review', '/settings/review?q=a&page=2', '/settings/authors', '/settings/authors?q=bail', '/settings/unlinked', '/settings/missing', '/settings/filetypes', '/settings/export', '/settings/maintenance', '/settings/bin', '/settings/options', '/settings/shares', '/settings/imports', '/w/1999?edit=1', '/?vis=pending', '/settings/users/new', '/settings/users/signins', '/settings/log', '/settings/log?level=ALL', '/favicon.ico', '/settings/themes', '/settings/themes?edit=scifi', '/settings/tags', '/settings/tags?sort=most', '/settings/tags?sort=fewest', '/settings/themes?new=1', '/settings/users',
              '/settings/diagnostics', '/settings/diagnostics?level=ALL', '/settings/activity', '/settings/catalog/bulk?ft=djvu',
              '/settings/bin/redundant%20copies', '/export/works.csv', '/export/files.csv', '/export/results.csv?ft=epub',
              '/settings/jobs.json']:

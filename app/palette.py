@@ -1,12 +1,13 @@
-"""The highlight colour (Settings › Options). One colour is chosen; the shades used for text, buttons and focus
+"""The highlight colour, chosen by each user on the Account page. One colour is chosen; the shades used for text, buttons and focus
 rings are derived from it, darker on the light theme and lighter on the dark one, until they are easy to read."""
 import colorsys, re
 from functools import lru_cache
-from . import db
+from jinja2 import pass_context
 
-DEFAULT = '#00a8f0'
+DEFAULT = '#ff3c00'       # new users, the shared yearly login and the sign-in page
+BLUE = '#00a8f0'          # the colour before users could choose; its shades were picked by hand
 HEX = re.compile(r'#[0-9a-f]{6}')
-LIGHT_BG, DARK_BG = '#f2efe9', '#1d1c20'       # the --soft panels of each theme, the harder case for contrast
+LIGHT_BG, DARK_BG = '#f2efe9', '#1d1c20'        # the --soft panels of each theme, the harder case for contrast
 
 
 def valid(colour):
@@ -35,18 +36,29 @@ def _shade(colour, bg, need, step):
     return colour
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=64)
 def shades(colour):
-    if colour == DEFAULT:
-        return dict(brand=DEFAULT, light='#0074ab', dark=DEFAULT, icon='#0082c4')
-    light = _shade(colour, LIGHT_BG, 4.5, -0.01)
-    return dict(brand=colour, light=light, dark=_shade(colour, DARK_BG, 5, 0.01), icon=light)
+    """light/dark: for text and controls (4.5:1 or better). title_*: the large site title, which may stay closer to
+    the chosen colour (3:1)."""
+    if colour == BLUE:
+        return dict(brand=BLUE, light='#0074ab', dark=BLUE, title_light='#0074ab', title_dark=BLUE, icon='#0082c4')
+    return dict(brand=colour, light=_shade(colour, LIGHT_BG, 4.5, -0.01), dark=_shade(colour, DARK_BG, 5, 0.01),
+                title_light=_shade(colour, LIGHT_BG, 3, -0.01), title_dark=_shade(colour, DARK_BG, 3, 0.01),
+                icon=_shade(colour, LIGHT_BG, 3, -0.01))
 
 
-def current():
-    return valid(db.setting('highlight', DEFAULT)) or DEFAULT
+def of(user):
+    """The user's colour, or the default when none was chosen or nobody is signed in."""
+    return (valid(user['highlight']) if user else None) or DEFAULT
 
 
-def css():
-    s = shades(current())
-    return f":root{{--brand:{s['brand']};--accent-l:{s['light']};--accent-d:{s['dark']}}}"
+@pass_context
+def highlight(ctx):
+    return of(ctx.get('user'))
+
+
+@pass_context
+def css(ctx):
+    s = shades(of(ctx.get('user')))
+    return (f":root{{--brand:{s['brand']};--accent-l:{s['light']};--accent-d:{s['dark']};"
+            f"--title-l:{s['title_light']};--title-d:{s['title_dark']}}}")

@@ -122,12 +122,13 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
   - Admins switch to **Edit** to change fields, themes and tags, rename files to the standard name, attach or detach files, send files to the BIN, or delete the record.
 - **Reading:** PDFs in the browser's viewer; EPUB, MOBI, AZW3 and FB2 in a reader with contents, text size, font, line spacing, one or two columns, page width, paged or scrolled layout, justification, tone (light, sepia, gray, dark, black) and brightness; CBZ/CBR comics page by page or as a scroll.
 - **Export:** *Export or delete…* above a filtered list exports exactly those results. Settings › Export offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
+- **Highlight colour:** each user picks their own on the Account page (default `#ff3c00`); darker and lighter shades are derived for the light and dark themes so text stays readable (`app/palette.py`).
 - **Settings:**
   - Settings has its own side navigation, one task per page.
   - **Catalog:** add records (upload files, process the import folder, or make an empty record); **imports** waiting for approval; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance (scan, covers, themes, search index, CSV, and shortcuts to hidden records, records with missing files and records without a file); share links; the BIN.
   - **Classification:** **author names** (finds the same person spelled in different ways and merges the spellings), themes and tags.
   - **Users:** accounts, adding a user, failed sign-ins, and the **yearly subscription** (below).
-  - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options (site title, highlight colour, citation style). The highlight colour is one choice; darker and lighter shades are derived for the light and dark themes so text stays readable (`app/palette.py`).
+  - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options (site title, citation style).
   - Making records from unlinked files runs the same analysis as uploads (below); when approved, the files move to their subject folder with the standard name (you can untick this to leave them where they are).
 
 Readers can browse and read but cannot see hidden (personal) records. Admins can see everything and edit.

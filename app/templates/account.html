@@ -10,6 +10,16 @@
 </section>
 {% else %}
 <section class="sec">
+  <h2>Highlight colour</h2>
+  <p>Used for the site title, links, buttons, selections and messages, only for you. Shades are adjusted for legibility in light and dark mode.</p>
+  <form class="ctl-row" method="post" action="/account/colour">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="sr-only" for="hl">Highlight colour</label><input id="hl" name="highlight" type="color" value="{{ highlight() }}">
+    <button class="btn small" type="submit">Save colour</button>
+    {% if highlight() != default_colour %}<button class="btn small ghost" type="submit" name="reset" value="1">Reset to the default</button>{% endif %}
+  </form>
+</section>
+<section class="sec">
   <h2>Change password</h2>
   <form class="form" method="post" action="/account" style="max-width:520px">
     <input type="hidden" name="csrf" value="{{ csrf }}">

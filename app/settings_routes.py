@@ -3,8 +3,11 @@ import json, os, platform, re, shutil, sqlite3, subprocess, sys
 from urllib.parse import quote
 from fastapi import Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from . import auth, config, db, files, importer, jobs, palette, search, tools
+from . import auth, config, db, files, importer, jobs, search, tools
 from .db import jl
+
+
+TAG_SORTS = {'name': ('Alphabetical', ''), 'most': ('Most records first', 'n DESC,'), 'fewest': ('Fewest records first', 'n,')}
 
 
 def back(url, msg, err=False):
@@ -108,7 +111,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/options', response_class=HTMLResponse)
     def s_options_page(request: Request):
-        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'), default_colour=palette.DEFAULT)
+        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'))
 
     @app.post('/settings/catalog/job')
     def s_job(request: Request, job: str = Form('')):
@@ -275,18 +278,12 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         return back('/settings/bin', f'{n} files permanently deleted from the BIN')
 
     @app.post('/settings/catalog/options')
-    def s_options(request: Request, site_title: str = Form(''), cite_sentence_case: str = Form('0'), highlight: str = Form(''),
-                  highlight_reset: str = Form('')):
+    def s_options(request: Request, site_title: str = Form(''), cite_sentence_case: str = Form('0')):
         need_admin(request)
-        colour = palette.DEFAULT if highlight_reset else palette.valid(highlight)
-        if highlight and not colour:
-            return back('/settings/options', 'The highlight colour must be a code like #00a8f0', err=True)
-        if colour:
-            db.set_setting('highlight', colour)
         if site_title.strip():
             db.set_setting('site_title', site_title.strip()[:60])
         db.set_setting('cite_sentence_case', '1' if cite_sentence_case == '1' else '0')
-        audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case, 'highlight': colour})
+        audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case})
         return back('/settings/options', 'Options saved')
 
     # ------------------------------------------------------------ share links
@@ -328,9 +325,11 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/tags', response_class=HTMLResponse)
     def s_tags(request: Request):
-        tags = db.get().execute('''SELECT t.*, (SELECT count(*) FROM work_tags wt WHERE wt.tag_id=t.id) n FROM tags t
-                                 ORDER BY t.name COLLATE NOCASE''').fetchall()
-        return page(request, 'tags', tags=tags)
+        sort = request.query_params.get('sort')
+        sort = sort if sort in TAG_SORTS else 'name'
+        tags = db.get().execute(f'''SELECT t.*, (SELECT count(*) FROM work_tags wt WHERE wt.tag_id=t.id) n FROM tags t
+                                 ORDER BY {TAG_SORTS[sort][1]} t.name COLLATE NOCASE''').fetchall()
+        return page(request, 'tags', tags=tags, sort=sort, sorts=[(k, v[0]) for k, v in TAG_SORTS.items()])
 
     @app.post('/settings/themes')
     async def s_themes_post(request: Request):
@@ -400,7 +399,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                 msg = 'Nothing done'
         audit(request, f'tag-{action}', f'tag:{tag_id or g("name")}', g('name'))
         bust_nav()
-        return back('/settings/tags', msg)
+        return back('/settings/tags' + (f"?sort={g('sort')}" if g('sort') in TAG_SORTS else ''), msg)
 
     # ------------------------------------------------------------ users
     @app.get('/settings/users', response_class=HTMLResponse)
@@ -524,7 +523,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         level = request.query_params.get('level', 'WARNING')
         levels = {'ERROR': ('ERROR', 'CRITICAL'), 'WARNING': ('WARNING', 'ERROR', 'CRITICAL'), 'ALL': ('INFO', 'WARNING', 'ERROR', 'CRITICAL')}[level if level in ('ERROR', 'WARNING', 'ALL') else 'WARNING']
         logs = db.get().execute(f"SELECT * FROM app_log WHERE level IN ({','.join('?' * len(levels))}) ORDER BY id DESC LIMIT 200", levels).fetchall()
-        return page(request, 'log', logs=logs, level=level)
+        return page(request, 'log', logs=logs, level=level,
+                    any_logs=bool(logs) or db.get().execute('SELECT 1 FROM app_log LIMIT 1').fetchone() is not None)
 
     @app.post('/settings/diagnostics/clear')
     def s_diag_clear(request: Request):

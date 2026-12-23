@@ -3,13 +3,13 @@
 {% block body %}
 {% set pencil %}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z"/><path d="M11.5 5.5l3 3"/></svg>{% endset %}
 <section class="sec" id="themes">
-  <div class="listbar">
   <p>Themes are the subject categories in the navigation; fiction themes are shown as genres. Each theme has keywords that “Assign themes” (Catalog › Maintenance) uses to suggest themes for new records. A keyword starting with <code>=</code> only matches exactly.</p>
-  <a class="btn small ghost" href="/?notheme=1">Records without a theme ({{ unthemed }})</a>
+  {% set new = request.query_params.get('new') %}
+  <div class="ctl-row">
+    <a class="btn small" href="/settings/themes?new=1" role="button" data-toggle="#new-theme" aria-controls="new-theme" aria-expanded="{{ 'true' if new else 'false' }}">+ New theme</a>
+    <a class="btn small ghost" href="/?notheme=1">Records without a theme ({{ unthemed }})</a>
   </div>
-
-  <details class="new-d" {% if request.query_params.get('new') %}open{% endif %}>
-    <summary>+ New theme</summary>
+  <div id="new-theme" {% if not new %}hidden{% endif %}>
     <form class="form box" method="post" action="/settings/themes">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save">
       <div class="field w4"><label for="nl">Name</label><input id="nl" name="label" type="text" required></div>
@@ -17,7 +17,7 @@
       <div class="field w6"><label for="nk">Keywords</label><input id="nk" name="keywords" type="text" placeholder="e.g. typography, type design, =fonts"></div>
       <div class="form-actions"><button class="btn small" type="submit">Add theme</button></div>
     </form>
-  </details>
+  </div>
 
   <div class="tbl-wrap"><table class="tbl">
     <thead><tr><th>Theme · {{ themes|length }}</th><th>Applies to</th><th class="num">Records</th><th>Keywords</th><th><span class="sr-only">Edit</span></th></tr></thead>

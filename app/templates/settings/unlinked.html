@@ -21,7 +21,7 @@
       <p class="faint small">New records are made by the same analysis as uploads (file contents, DOI and ISBN lookups, themes, series) and wait under <a href="/settings/imports">Imports</a> for approval.</p>
     </div>
   </form>
-  {% else %}<div class="listbar"><p class="balloon">No unlinked files. Scan the library to look for new files.</p>
-    <form class="job-form" method="post" action="/settings/catalog/job"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="job" value="scan">Scan library</button></form></div>{% endif %}
+  {% else %}<p class="balloon">No unlinked files. Scan the library to look for new files.</p>
+    <form class="job-form" method="post" action="/settings/catalog/job"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="job" value="scan">Scan library</button></form>{% endif %}
 </section>
 {% endblock %}

@@ -2,11 +2,13 @@
 {% block heading %}Review queue{% endblock %}
 {% block body %}
 <section class="sec">
-  <p>{{ '{:,}'.format(total) }} records are marked for review. Correct the fields in place, tick the records (editing a field ticks its row), then save. Saving marks them as reviewed.</p>
+  <p>{% if rows %}{{ '{:,}'.format(total) }} {{ 'record is' if total == 1 else 'records are' }} marked for review. {% endif %}Correct the fields in place, tick the records (editing a field ticks its row), then save. Saving marks them as reviewed.</p>
+  {% if rows or q %}
   <form class="inline" method="get" action="/settings/review" role="search">
     <label class="sr-only" for="rq">Filter</label><input id="rq" name="q" type="search" value="{{ q }}" placeholder="Filter by title, author or file" style="min-width:min(300px,100%)">
     <button class="btn small ghost" type="submit">Filter</button>{% if q %}<a class="btn small ghost" href="/settings/review">Clear</a>{% endif %}
   </form>
+  {% endif %}
   {% if rows %}
   <form method="post" action="/settings/review" class="review" id="review">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="q" value="{{ q }}">
