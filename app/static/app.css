@@ -412,7 +412,10 @@ legend{padding:0}
 
 /* ---------- authors / themes / tags index ---------- */
 .idx-tools{margin-bottom:var(--s3);max-width:720px}
-.idx-search{flex:0 1 360px;min-width:220px}
+.idx-tools .idx-search{flex:0 1 360px;min-width:220px;height:var(--ctl-s);padding-left:0}    /* as tall as the sort menu */
+.idx-tools .idx-search input[type=search]{height:100%;padding:0 0 0 10px;font-size:14px}
+.idx-tools .idx-search .icon-btn{width:32px;height:100%}
+.idx-tools .idx-search svg{width:16px;height:16px}
 .idx{max-width:720px}
 .idx-group + .idx-group{margin-top:var(--s4)}
 .idx-list{border-top:1px solid var(--hair)}
