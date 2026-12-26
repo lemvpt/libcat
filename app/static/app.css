@@ -226,6 +226,8 @@ dl.meta dt{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:up
 dl.meta dd{overflow-wrap:anywhere}
 dl.meta dd.notes{white-space:pre-line}
 .summary{max-width:75ch;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+.summary.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6;overflow:hidden}
+.summary-more{margin-top:var(--s2);margin-bottom:var(--s1);font-size:15px}
 dl.meta a{text-decoration-color:var(--hair);text-underline-offset:3px}
 dl.meta a:hover{color:var(--accent);text-decoration-color:var(--accent)}
 .taglist{display:flex;flex-wrap:wrap;gap:6px}

@@ -63,7 +63,8 @@
     {% if w.summary %}
     <section aria-labelledby="h-summary">
       <h2 class="label" id="h-summary">Summary</h2>
-      <p class="summary">{{ w.summary|linkify }}</p>
+      <p class="summary clamp" id="summary-text">{{ w.summary|linkify }}</p>
+      <button class="linkish summary-more" type="button" aria-expanded="false" aria-controls="summary-text" hidden>Read full summary</button>
     </section>
     {% endif %}
 

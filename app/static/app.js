@@ -33,6 +33,23 @@
     d.addEventListener('toggle', () => { try { localStorage.setItem('ler-d-' + d.id, d.open ? '1' : '0'); } catch (e) {} });
   });
 
+  // summary: six lines, with a link to the rest only when there is more
+  const sum = $('#summary-text'), more = $('.summary-more');
+  if (sum && more) {
+    const fit = () => { if (sum.classList.contains('clamp')) more.hidden = sum.scrollHeight <= sum.clientHeight + 2; };
+    more.addEventListener('click', () => {
+      const open = !sum.classList.toggle('clamp');
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = open ? 'Show less' : 'Read full summary';
+      if (!open) { fit(); if (sum.getBoundingClientRect().top < 0) sum.closest('section').scrollIntoView(); }
+    });
+    // a link hidden in the cut part gets keyboard focus: show the text around it
+    sum.addEventListener('focusin', e => { if (sum.classList.contains('clamp') && e.target.offsetTop >= sum.offsetTop + sum.clientHeight) more.click(); });
+    fit();
+    addEventListener('resize', fit);
+    document.fonts?.ready.then(fit);
+  }
+
   // buttons that open a form further down the page
   $$('[data-toggle]').forEach(b => {
     const box = $(b.dataset.toggle);
