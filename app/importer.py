@@ -5,13 +5,14 @@ ISBN lookups, file-name conventions, series, themes, tags, subject area and whet
 Approving moves the file into its subject folder under the standard name.
 
 Only DOIs and ISBNs (and a reference you paste into "Fill from reference") are sent outside, to Crossref,
-Open Library and Google Books, with a generic User-Agent."""
+Open Library and Google Books, and for summaries (see summary.py) also to doi.org and the publisher's page it leads
+to, DataCite, OpenAlex and Europe PMC, with a generic User-Agent."""
 import hashlib, json, logging, os, re, shutil, subprocess, tempfile, threading, time, unicodedata
 import urllib.error, urllib.parse, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-from . import config, db, files, jobs, tools
+from . import config, db, files, jobs, summary, tools
 from .db import jl
 
 log = logging.getLogger('ler.import')
@@ -86,13 +87,13 @@ def find_isbns(text):
 _last = {}
 
 
-def http_get(url, delay=0.3):
+def http_get(url, delay=0.3, tries=3):
     con = db.get()
     row = con.execute('SELECT status, body FROM http_cache WHERE url=?', (url,)).fetchone()
     if row:
         return row[0], row[1]
     host = urllib.parse.urlparse(url).netloc
-    for attempt in range(3):
+    for attempt in range(tries):
         wait = _last.get(host, 0) + delay - time.time()
         if wait > 0:
             time.sleep(wait)
@@ -103,9 +104,9 @@ def http_get(url, delay=0.3):
         except urllib.error.HTTPError as e:
             status, body = e.code, ''
             if e.code in (429, 503):
-                time.sleep(3 * (attempt + 1)); continue
+                time.sleep(3 * (attempt + 1) if attempt + 1 < tries else 0); continue
         except Exception:
-            time.sleep(2 * (attempt + 1)); continue
+            time.sleep(2 * (attempt + 1) if attempt + 1 < tries else 0); continue
         if status in (200, 404):
             with db.tx() as c:
                 c.execute('INSERT OR REPLACE INTO http_cache VALUES (?,?,?,?)', (url, status, body, now()))
@@ -387,7 +388,7 @@ def epub_meta(p):
             metas = {m.get('name'): m.get('content') for m in md.findall('{*}meta') if m.get('name')}
             props = {m.get('property'): (m.text or '').strip() for m in md.findall('{*}meta') if m.get('property')}
             title = (dc('title') or [''])[0]
-            out = dict(title=title, authors=creators or editors, editors_only=int(not creators and bool(editors)),
+            out = dict(title=title, description=summary.plain(' '.join(dc('description'))), authors=creators or editors, editors_only=int(not creators and bool(editors)),
                        year=_year((dc('date') or [''])[0]), publisher=(dc('publisher') or [''])[0],
                        language=((dc('language') or [''])[0] or '')[:2].lower(), subjects=dc('subject')[:12],
                        isbn=next((isbn13(isbn_ok(i.split(':')[-1])) for i in ids if isbn_ok(i.split(':')[-1])), None),
@@ -550,6 +551,51 @@ def similar_records(con, wid, meta):
         if wid2 not in seen:
             seen.add(wid2); res.append((wid2, why))
     return res[:5]
+
+
+def published_summary(found, text):
+    """(summary, where it came from) published for the DOI or ISBN of a looked-up reference."""
+    s = ('', '')
+    if found.get('doi'):
+        s = summary.by_doi(found['doi'], http_get, UA, lambda s: summary.belongs(s, text))
+    if not s[0] and found.get('isbn') and found.get('type') not in ('chapter', 'paper-conference', 'article-journal'):
+        s = summary.by_isbn(found['isbn'], http_get)
+    return s
+
+
+def find_summary(con, p, ext, text, typ, found, dois, description=''):
+    """(summary, where it came from): the document's own abstract, or the one published for its DOI or ISBN."""
+    def own():
+        if description and summary.usable(description, 120):
+            return description, 'the EPUB'
+        if ext in ('html', 'htm'):
+            with open(p, 'rb') as fh:
+                page = fh.read(3_000_000)
+            m = re.search(rb'<meta[^>]+charset\s*=\s*["\']?([\w-]+)', page[:4096], re.I)
+            try:
+                page = page.decode(m.group(1).decode() if m else 'utf-8', 'replace')
+            except LookupError:
+                page = page.decode('utf-8', 'replace')
+            t = re.search(r'(?is)<title[^>]*>(.*?)</title>', page)
+            return summary.from_html(page, (found or {}).get('title') or (t.group(1) if t else ''), describe=True), 'the page'
+        return (summary.from_text(text, con) if ext in ('pdf', 'txt') else ''), 'the file'
+
+    def online():
+        if found:
+            return published_summary(found, text)
+        if dois:       # not known at Crossref: only a text that clearly is this document's
+            return summary.by_doi(dois[0], http_get, UA, lambda s: summary.belongs(s, text, sure=False))
+        return '', ''
+
+    # "Summary" inside a book is usually a chapter's, so a book's published description goes first
+    for step in ((online, own) if typ.startswith('book') and not description else (own, online)):
+        try:
+            s, source = step()
+        except Exception as e:          # never a reason to stop an import
+            log.info('summary for %s: %s', p, e); continue
+        if s:
+            return s, source
+    return '', ''
 
 
 def analyse(imp):
@@ -717,6 +763,13 @@ def analyse(imp):
         except ValueError:
             pass
 
+    # a personal document gets no summary, and one already written is kept
+    about = ''
+    if not personal and not con.execute("SELECT 1 FROM works WHERE id=? AND coalesce(summary,'')<>''", (wid,)).fetchone():
+        about, origin = find_summary(con, p, ext, text, typ, found, dois, meta_epub.get('description', ''))
+        if about:
+            details['summary'] = origin
+
     url = None
     if f['filetype'] == 'html':
         url = files.html_source(files.abs_path(f['path'])) or None
@@ -739,11 +792,11 @@ def analyse(imp):
             series_id = c.execute('SELECT id FROM series WHERE name=?', (series_new,)).fetchone()[0]
         c.execute('''UPDATE works SET type=?, form=?, title=?, subtitle=?, authors=?, editors_only=?, year=?, publisher=?,
                      container=?, volume=?, doi=?, isbn=?, language=?, area=?, keywords=?, series_id=?, series_index=?,
-                     url=coalesce(nullif(url,''), ?), vis_after=?, confidence=?, updated_at=? WHERE id=?''',
+                     url=coalesce(nullif(url,''), ?), summary=coalesce(nullif(summary,''), ?), vis_after=?, confidence=?, updated_at=? WHERE id=?''',
                   (typ, form, (meta.get('title') or f['name'])[:500], meta.get('subtitle'), json.dumps(meta.get('authors', []), ensure_ascii=False),
                    meta.get('editors_only', 0), meta.get('year'), meta.get('publisher'), meta.get('container'), meta.get('volume'),
                    meta.get('doi'), meta.get('isbn'), meta.get('language'), area, json.dumps(kws, ensure_ascii=False),
-                   series_id, series_index if series_id else None, url, 'hidden' if personal else 'public', conf, now(), wid))
+                   series_id, series_index if series_id else None, url, about or None, 'hidden' if personal else 'public', conf, now(), wid))
         c.execute("DELETE FROM work_themes WHERE work_id=? AND source='import'", (wid,))
         for tid, sc in themes:
             c.execute("INSERT OR IGNORE INTO work_themes(work_id,theme_id,score,source) VALUES (?,?,?,'import')", (wid, tid, sc))
@@ -919,6 +972,8 @@ def attach(imp):
     new = f['path'] if imp['source'] == 'unlinked' else _move_into_library(f, folder, files.base_name(t, t['series_name']) + ' [alt]')
     with db.tx() as c:
         c.execute('UPDATE files SET path=?, name=? WHERE id=?', (new, os.path.basename(new), f['id']))
+        c.execute("""UPDATE works SET summary=(SELECT summary FROM works WHERE id=?) WHERE id=? AND coalesce(summary,'')=''""",
+                  (imp['work_id'], target))
         _drop_record(c, imp['work_id'], True, f['id'])
         c.execute("INSERT OR IGNORE INTO work_files(work_id,file_id,role) VALUES (?,?,'alternative')", (target, f['id']))
         files.fill_source(c, target)

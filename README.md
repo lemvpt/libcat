@@ -159,6 +159,16 @@ Imports are invisible to readers and left out of lists, counts, exports, author 
 
 **Summary.** Each record has an optional summary, written in its edit view. It appears just above the files, for readers too, only when it has text; long ones show six lines and a *Read full summary* link. Search finds its words and the CSV exports include it.
 
+Imports fill it in by themselves, copying text that already exists (nothing is generated):
+
+1. from the file: a labelled abstract near the start of a PDF or text file, the description inside an EPUB, or the abstract or description a saved web page gives for itself;
+2. by DOI: Crossref, the publisher's page the DOI leads to, DataCite, OpenAlex, Europe PMC;
+3. by ISBN: Open Library, then Google Books. For PDF books this goes before the file.
+
+A text that looks cut off, badly scanned or foreign to the document is left out, so some records stay without one. The import shows where the summary came from; check it in the edit view before approving. Documents that look personal get none, and a summary already written is never replaced. *Fill from reference* offers the published one too.
+
+Only the DOI or ISBN is sent. The publisher's site sees a visit from the server's address, as with any web page; sites that refuse automated visits are left alone, and addresses inside your own network are never followed.
+
 **Source links.** Saved web pages (HTML) that name their own address get a *Source* link in the record's details. Every HTML import, and every HTML file attached to a record without one, is searched for it: notes left by the program that saved the page, canonical and sharing tags, structured data, and links within the page. If there is none, the import says so and you can type it in. It can be edited; Settings › Maintenance › *Find source links* fills it for older records.
 
 **Saved web pages in the reader.** The page is shown with its original styles, images and fonts, which the reader's browser fetches from the original site (https only, without telling it where the request comes from). That needs a *Source* link, or full addresses in the file. Scripts, forms and frames stay off, links open in a new tab, and the file on disk is never changed. If the original site is gone or refuses, the page appears in plain layout.

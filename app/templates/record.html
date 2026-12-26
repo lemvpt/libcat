@@ -38,7 +38,7 @@
   {% if admin and imp %}
   <div class="pending-bar">
     <p><b>Import waiting for approval</b>{% if imp.state not in ('ready', 'error', 'refused') %} · {{ imp.state }}…{% endif %}
-      <span class="muted">· from {{ imp.orig_name }} · found by {{ imp_details.source or '—' }}{% if imp_details.ocr %}, text read by OCR{% endif %}{% if imp.confidence is not none %} · confidence {{ (imp.confidence * 100)|round|int }}%{% endif %}</span></p>
+      <span class="muted">· from {{ imp.orig_name }} · found by {{ imp_details.source or '—' }}{% if imp_details.ocr %}, text read by OCR{% endif %}{% if imp_details.summary %} · summary from {{ imp_details.summary }}{% endif %}{% if imp.confidence is not none %} · confidence {{ (imp.confidence * 100)|round|int }}%{% endif %}</span></p>
     {% if imp_warn %}<ul class="imp-warn">{% for x in imp_warn %}<li {% if x.startswith('!') %}class="bad"{% endif %}>{{ x.lstrip('!') }}</li>{% endfor %}</ul>{% endif %}
     {% if imp.message and not imp.message.startswith('actor:') %}<p class="balloon err">{{ imp.message }}</p>{% endif %}
     <p class="muted">Approving moves the file to <code>{{ target_folder }}/</code> with the standard name{% if w.vis_after == 'hidden' %}, as a hidden record{% endif %}.</p>

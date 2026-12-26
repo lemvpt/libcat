@@ -585,10 +585,16 @@ async def record_lookup(request: Request, wid: int):
     if not found:
         return JSONResponse({'error': source}, 404)
     found.pop('subjects', None)
+    text = db.get().execute("""SELECT t.text FROM work_files wf JOIN file_text t ON t.file_id=wf.file_id WHERE wf.work_id=?
+                               ORDER BY wf.role='primary' DESC""", (wid,)).fetchone()
+    about, origin = await run_in_threadpool(importer.published_summary, found, text[0] if text else '')
+    if about:
+        found['summary'] = about
+        source += f'; summary: {origin}'
     fields = []
     for k, label in (('type', 'Type'), ('title', 'Title'), ('subtitle', 'Subtitle'), ('authors', 'Authors'), ('editors_only', 'Editors'),
                      ('year', 'Year'), ('publisher', 'Publisher'), ('container', 'In'), ('volume', 'Volume'), ('doi', 'DOI'),
-                     ('isbn', 'ISBN'), ('language', 'Language')):
+                     ('isbn', 'ISBN'), ('language', 'Language'), ('summary', 'Summary')):
         if k not in found:
             continue
         new = found[k]

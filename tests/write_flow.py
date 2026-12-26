@@ -413,5 +413,46 @@ for r in rows.values():
     req('/settings/imports', {'csrf': csrf, 'action': 'reject', 'id': str(r['id'])})
 time.sleep(2)
 
+# imports copy the document's own abstract into the summary, or the published one for its DOI or ISBN (needs the internet)
+ABS = (f'This paper examines how quillwort archives {tag} were assembled by amateur collectors over three decades, and what their inter-\n'
+       'est in minor specimens says about the growth of design collections. We interviewed twelve curators and read their notes. The results\n'
+       'show that informal methods, far from being careless, produced records that remain useful to researchers today.')
+WANT = ABS.replace('inter-\n', 'inter').replace('\n', ' ')
+files_in = {
+    f'Absauthor - 2018 - Abstract Labelled {tag}.txt': f'Abstract Labelled {tag}\nA. Absauthor\n\nAbstract\n{ABS}\n\nKeywords: ferns, archives\n1. Introduction\nOther text.\n',
+    f'Absauthor - 2018 - Abstract Cut {tag}.txt': f'Abstract Cut {tag}\n\nAbstract\n{ABS[:300]}\n\nKeywords: ferns\n',
+    f'Absauthor - 2018 - Fatura {tag}.txt': f'Fatura {tag}\n\nAbstract\n{ABS}\n\nKeywords: ferns\n',
+    f'Absauthor - 2018 - Abstract Page {tag}.html': f'<html><head><title>Abstract Page {tag}</title><meta name="citation_abstract" content="&lt;p&gt;{WANT}&lt;/p&gt;"></head><body>x</body></html>',
+    'Piwowar - 2007 - Sharing Detailed Research Data Is Associated with Increased Citation Rate.txt':
+        f'Sharing Detailed Research Data Is Associated with Increased Citation Rate\nPiwowar {tag}\ndoi:10.1371/journal.pone.0000308\n'}
+for k, v in files_in.items():
+    open(os.path.join(lib, '_IMPORT', k), 'w').write(v)
+req('/settings/imports', {'csrf': csrf, 'action': 'folder'})
+rows = {r['orig_name']: r for r in db.execute(f"SELECT id, orig_name, work_id FROM imports WHERE orig_name IN ({','.join('?' * len(files_in))})", list(files_in))}
+wait_imports([r['id'] for r in rows.values()])
+got = [db.execute('SELECT w.summary, i.details FROM works w JOIN imports i ON i.work_id=w.id WHERE i.id=?', (rows[k]['id'],)).fetchone() for k in files_in]
+check('import: abstract copied from the file, line ends joined', got[0][0] == WANT and json.loads(got[0][1]).get('summary') == 'the file', got[0][0])
+check('import: abstract cut off mid-sentence left out', not got[1][0], got[1][0])
+check('import: personal document gets no summary', not got[2][0], got[2][0])
+check('import: abstract of a saved web page', got[3][0] == WANT, got[3][0])
+check('import: abstract fetched by DOI', 'research data' in (got[4][0] or '') and json.loads(got[4][1]).get('summary') not in (None, 'the file'), got[4][1])
+check('imports page says where the summary came from', 'summary from the file' in req('/settings/imports')[2])
+wid = rows[list(files_in)[0]]['work_id']
+db.execute("UPDATE works SET summary='Written by hand.' WHERE id=?", (wid,)); db.commit()
+db.execute("UPDATE imports SET state='error' WHERE work_id=?", (wid,)); db.commit()
+req('/settings/imports', {'csrf': csrf, 'action': 'retry', 'id': str(rows[list(files_in)[0]]['id'])})
+wait_imports([rows[list(files_in)[0]]['id']], ('ready',))
+check('import: a summary already written is kept', db.execute('SELECT summary FROM works WHERE id=?', (wid,)).fetchone()[0] == 'Written by hand.')
+r = op.open(urllib.request.Request(f'{base}/w/{wid}/lookup', data=json.dumps({'ref': '10.1371/journal.pone.0000308'}).encode(),
+                                   headers={'X-CSRF': csrf, 'Content-Type': 'application/json'}))
+check('fill from reference offers the summary', any(x['key'] == 'summary' and 'research data' in x['new'] for x in json.loads(r.read())['fields']))
+for r in rows.values():
+    req('/settings/imports', {'csrf': csrf, 'action': 'reject', 'id': str(r['id'])})
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app import summary
+check('publisher lookups stay on the public internet', not any(summary._public(u) for u in (
+    'http://127.0.0.1/', 'http://[::1]/', 'http://192.168.1.1/', 'http://169.254.169.254/', 'https://localhost/', 'file:///etc/passwd', 'https://1.1.1.1:8181/')))
+time.sleep(2)
+
 print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)
