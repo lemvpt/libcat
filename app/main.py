@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
+from markupsafe import Markup, escape
 
 from . import auth, cite, config, db, files, importer, palette, search, jobs, tools
 from .db import jl
@@ -51,6 +52,23 @@ async def csrf_error(request: Request, exc: CSRFError):
     return Response('Invalid or expired form. Go back, reload the page and try again.', 403)
 app.mount('/static', StaticFiles(directory=HERE / 'static'), name='static')
 tpl = Jinja2Templates(directory=HERE / 'templates')
+
+
+def linkify(text):
+    """Escaped text with its http(s) addresses as links that open in a new tab."""
+    out = []
+    for i, part in enumerate(re.split(r'(https?://[^\s<>"]+)', str(text or ''))):
+        if i % 2:
+            url = part.rstrip('.,;:!?\'')
+            while url.endswith(')') and url.count(')') > url.count('('):
+                url = url[:-1].rstrip('.,;:!?\'')
+            out.append(Markup('<a class="ext" href="{0}" target="_blank" rel="noopener noreferrer">{0}</a>').format(url) + part[len(url):])
+        else:
+            out.append(escape(part))
+    return Markup('').join(out)
+
+
+tpl.env.filters['linkify'] = linkify
 tpl.env.globals.update(asset_v=asset_v, highlight=palette.highlight, highlight_css=palette.css)
 log = logging.getLogger('ler')
 
@@ -74,6 +92,7 @@ def startup():
     import anyio.to_thread
     anyio.to_thread.current_default_thread_limiter().total_tokens = max(2, int(os.environ.get('THREADS', '6')))
     db.init()
+    files.ensure_import_dir()
     h = DBLogHandler(); h.setLevel(logging.WARNING)
     logging.getLogger().addHandler(h)
     log.setLevel(logging.INFO)
@@ -508,13 +527,13 @@ async def record_save(request: Request, wid: int):
             c.execute('INSERT OR IGNORE INTO series(name,kind,source) VALUES (?,?,?)', (g('series_new'), g('series_kind') or 'collection', 'manual'))
             series_id = c.execute('SELECT id FROM series WHERE name=?', (g('series_new'),)).fetchone()[0]
         c.execute('''UPDATE works SET type=?, form=?, title=?, subtitle=?, authors=?, editors_only=?, year=?, edition=?, volume=?,
-            publisher=?, container=?, doi=?, isbn=?, language=?, area=?, keywords=?, visibility=?, needs_review=?, notes=?,
+            publisher=?, container=?, doi=?, isbn=?, language=?, area=?, keywords=?, visibility=?, needs_review=?, notes=?, url=?,
             series_id=?, series_index=?, updated_at=? WHERE id=?''',
             (g('type') or None, g('form') if g('form') in config.FORMS else 'non-fiction', g('title') or 'Untitled', g('subtitle'),
              json.dumps(authors, ensure_ascii=False), 1 if f.get('editors_only') else 0, year, g('edition'), g('volume'),
              g('publisher'), g('container'), g('doi'), g('isbn'), g('language'), g('area') or None,
              json.dumps(keywords, ensure_ascii=False), 'pending' if pending else 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
-             g('notes'), series_id, g('series_index') or None, auth.now(), wid))
+             g('notes'), files.web_url(g('url')), series_id, g('series_index') or None, auth.now(), wid))
         # themes: checked boxes + optional new theme
         chosen = set(f.getlist('theme'))
         if g('theme_new'):
@@ -824,7 +843,7 @@ def comic_page(request: Request, fid: int, n: int):
 
 # ---------------------------------------------------------------- CSV export
 WORK_COLS = ['id', 'citekey', 'form', 'type', 'title', 'subtitle', 'authors', 'editors_only', 'year', 'edition', 'volume',
-             'publisher', 'container', 'doi', 'isbn', 'language', 'area', 'series', 'series_index', 'themes', 'tags', 'keywords',
+             'publisher', 'container', 'doi', 'isbn', 'url', 'language', 'area', 'series', 'series_index', 'themes', 'tags', 'keywords',
              'visibility', 'needs_review', 'date_added', 'primary_filetype', 'filetypes', 'primary_file', 'notes']
 
 
@@ -838,7 +857,7 @@ def works_csv_rows(ids=None, admin=True):
             (SELECT f.path FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE wf.work_id=w.id AND wf.role='primary') pfile
             FROM works w LEFT JOIN series s ON s.id=w.series_id {where} ORDER BY w.title COLLATE NOCASE'''):
         yield [w['id'], w['citekey'], w['form'], w['type'], w['title'], w['subtitle'], '; '.join(jl(w['authors'])), w['editors_only'],
-               w['year'], w['edition'], w['volume'], w['publisher'], w['container'], w['doi'], w['isbn'], w['language'], w['area'],
+               w['year'], w['edition'], w['volume'], w['publisher'], w['container'], w['doi'], w['isbn'], w['url'], w['language'], w['area'],
                w['series'], w['series_index'], '; '.join(jl(w['themes'])), w['tagnames'] or '', '; '.join(jl(w['keywords'])),
                w['visibility'], w['needs_review'], w['date_added'], w['primary_filetype'], '; '.join(jl(w['filetypes'])),
                w['pfile'], w['notes']]

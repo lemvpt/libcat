@@ -92,17 +92,18 @@
         <dt>Published</dt><dd>{% if w.year %}<a href="/?year_from={{ w.year }}&year_to={{ w.year }}">{{ w.year }}</a>{% else %}n.d.{% endif %}{% if w.edition %} · {{ w.edition }} edition{% endif %}{% if w.volume %} · vol. {{ w.volume }}{% endif %}</dd>
         {% if w.series_name %}<dt>Series</dt><dd><a href="/?series={{ w.series_id }}">{{ w.series_name }}</a>{% if w.series_index %} · #{{ w.series_index|string|trim('#') }}{% endif %}</dd>{% endif %}
         <dt>Form</dt><dd><a href="/?form={{ w.form }}">{{ w.form }}</a> · <a href="/?type={{ w.type }}">{{ w.type }}</a></dd>
-        {% if w.area %}<dt>Area</dt><dd><a href="/?area={{ w.area }}">{{ w.area }} {{ areas.get(w.area, '') }}</a></dd>{% endif %}
+        {% if w.area %}<dt>Area</dt><dd><a href="/?area={{ w.area }}">{{ areas.get(w.area, w.area) }}</a></dd>{% endif %}
         {% if w.language %}<dt>Language</dt><dd><a href="/?lang={{ w.language }}">{{ w.language }}</a></dd>{% endif %}
         {% if w.doi %}{% set doi = w.doi|trim|replace('https://doi.org/', '')|replace('http://dx.doi.org/', '')|replace('doi:', '') %}
         <dt>DOI</dt><dd><a class="ext" href="https://doi.org/{{ doi }}" target="_blank" rel="noopener noreferrer" title="Open the publication's page (via doi.org) in a new tab">{{ doi }}</a></dd>{% endif %}
         {% if w.isbn %}<dt>ISBN</dt><dd>{% for i in w.isbn.split(',') if i.strip() %}{% set n = i|replace('-', '')|replace(' ', '')|upper %}<a class="ext" href="https://openlibrary.org/isbn/{{ n|urlencode }}" target="_blank" rel="noopener noreferrer" title="Open this edition's page at Open Library in a new tab">{{ i.strip() }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+        {% if w.url %}<dt>Source</dt><dd><a class="ext" href="{{ w.url }}" target="_blank" rel="noopener noreferrer" title="Open the original web page in a new tab">{{ w.url|replace('https://', '')|replace('http://', '')|trim('/') }}</a></dd>{% endif %}
         {% if admin %}<dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
         <dt>Cite key</dt><dd>{{ w.citekey }}</dd>{% endif %}
         {% if themes %}<dt>Themes</dt><dd><span class="taglist">{% for t in themes %}<a class="chip" href="/?theme={{ t.id }}">{{ t.label }}</a>{% endfor %}</span></dd>{% endif %}
         {% if tags %}<dt>Tags</dt><dd><span class="taglist">{% for t in tags %}<a class="chip" href="/?tag={{ t.id }}">#{{ t.name }}</a>{% endfor %}</span></dd>{% endif %}
         {% set kws = jl(w.keywords) %}{% if kws %}<dt>Keywords</dt><dd>{% for k in kws %}<a href="/?kw={{ k|urlencode }}">{{ k }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
-        {% if admin and w.notes %}<dt>Notes</dt><dd>{{ w.notes }}</dd>{% endif %}
+        {% if admin and w.notes %}<dt>Notes</dt><dd class="notes">{{ w.notes|linkify }}</dd>{% endif %}
       </dl>
     </section>
 
@@ -146,13 +147,14 @@
         <label for="edition">Edition</label><input id="edition" name="edition" type="text" value="{{ w.edition or '' }}"></div>
       <div class="field w2"><label for="type">Type</label><select id="type" name="type">{% for t in types %}<option {% if t == w.type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
       <div class="field w2"><label for="form">Form</label><select id="form" name="form"><option value="non-fiction" {% if w.form != 'fiction' %}selected{% endif %}>Non-fiction</option><option value="fiction" {% if w.form == 'fiction' %}selected{% endif %}>Fiction</option></select></div>
-      <div class="field w2"><label for="area">Area</label><select id="area" name="area"><option value="">—</option>{% for k, v in areas.items() %}<option value="{{ k }}" {% if k == w.area %}selected{% endif %}>{{ k }} {{ v }}</option>{% endfor %}</select></div>
+      <div class="field w2"><label for="area">Area</label><select id="area" name="area"><option value="">—</option>{% for k, v in areas.items() %}<option value="{{ k }}" {% if k == w.area %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
       <div class="field"><label for="publisher">Publisher / institution</label><input id="publisher" name="publisher" type="text" value="{{ w.publisher or '' }}"></div>
       <div class="field"><label for="container">In (journal, book, proceedings)</label><input id="container" name="container" type="text" value="{{ w.container or '' }}"></div>
       <div class="field w1"><label for="volume">Volume</label><input id="volume" name="volume" type="text" value="{{ w.volume or '' }}"></div>
       <div class="field w1"><label for="language">Language</label><input id="language" name="language" type="text" value="{{ w.language or '' }}" placeholder="en"></div>
       <div class="field w2"><label for="doi">DOI</label><input id="doi" name="doi" type="text" value="{{ w.doi or '' }}"></div>
       <div class="field w2"><label for="isbn">ISBN</label><input id="isbn" name="isbn" type="text" value="{{ w.isbn or '' }}"></div>
+      <div class="field w6"><label for="url">Source link <small>original address of a web page</small></label><input id="url" name="url" type="url" value="{{ w.url or '' }}" placeholder="https://"></div>
       <div class="field w2"><label for="series_id">Series</label><select id="series_id" name="series_id"><option value="">—</option>{% for s in all_series %}<option value="{{ s.id }}" {% if s.id == w.series_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
         <input name="series_new" type="text" placeholder="…or new series name" aria-label="New series name"></div>
       <div class="field w1"><label for="series_index">Number</label><input id="series_index" name="series_index" type="text" value="{{ w.series_index or '' }}"></div>
@@ -211,7 +213,7 @@
       <form method="post" action="/w/{{ w.id }}/files" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="attach">
         <label for="attach" class="faint">Attach a file by its path</label>
-        <input id="attach" name="path" type="text" placeholder="02 Art/Some file.pdf" style="min-width:280px;flex:1">
+        <input id="attach" name="path" type="text" placeholder="Art/Some file.pdf" style="min-width:280px;flex:1">
         <select name="role" aria-label="Role"><option>alternative</option><option>primary</option><option>part</option><option>ancillary</option></select>
         <label class="check"><input type="checkbox" name="rename" value="1" checked> Rename to the standard name</label>
         <button class="btn small ghost" type="submit">Attach</button>

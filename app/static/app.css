@@ -223,6 +223,7 @@ dl.meta{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1f
 dl.meta dt,dl.meta dd{padding:8px 0;border-bottom:1px solid var(--hair);margin:0;font-size:15px}
 dl.meta dt{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding-right:var(--s3);padding-top:10px}
 dl.meta dd{overflow-wrap:anywhere}
+dl.meta dd.notes{white-space:pre-line}
 dl.meta a{text-decoration-color:var(--hair);text-underline-offset:3px}
 dl.meta a:hover{color:var(--accent);text-decoration-color:var(--accent)}
 .taglist{display:flex;flex-wrap:wrap;gap:6px}

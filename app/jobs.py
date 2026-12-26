@@ -189,6 +189,85 @@ def scan():
     return f'{len(on_disk)} files on disk: {added} new (see Unlinked files), {moved} moved/renamed outside the app followed, {len(still_missing)} missing'
 
 
+# ---------------------------------------------------------------- subject folders without numbers
+def folder_numbers():
+    """Rename numbered subject folders ("03 Design & HCI" -> "Design & HCI") and follow them in the catalog.
+    Safe to run again: it finishes a run that was interrupted."""
+    root = config.LIBRARY_ROOT
+    con = db.connect()
+    renamed = merged = 0
+    problems = []
+    if con.execute("SELECT count(*) FROM imports WHERE state NOT IN ('ready','error','refused')").fetchone()[0]:
+        con.close()
+        return 'not started: imports are still being worked on'
+    for old, name in files.area_folders():
+        src, dst = root / old, root / name
+        STATE.setdefault('folders', {})['progress'] = name
+        if src.is_dir() and not dst.exists():
+            os.rename(src, dst); renamed += 1
+        elif src.is_dir():               # both exist: move the content over, file by file
+            for d, _, fs in os.walk(src):
+                for x in fs:
+                    if x == '.DS_Store':
+                        continue
+                    a = Path(d) / x
+                    b = dst / a.relative_to(src)
+                    if b.exists():
+                        problems.append(str(a.relative_to(root))); continue
+                    b.parent.mkdir(parents=True, exist_ok=True)
+                    os.rename(a, b); merged += 1
+            for d, _, _ in os.walk(src, topdown=False):
+                files.prune_empty(d)
+        if not dst.is_dir():             # nothing by that name (or the disk is not mounted): leave the catalog alone
+            continue
+        # follow in the catalog: only rows whose file is not at the old place any more
+        for table, col, key in (('files', 'path', 'id'), ('removed_files', 'kept_path', 'id')):
+            for r in con.execute(f"SELECT {key}, {col} FROM {table} WHERE substr({col},1,?)=?", (len(old) + 1, old + '/')).fetchall():
+                if r[1] in problems or files.exists(r[1]):
+                    continue
+                new = name + r[1][len(old):]
+                if table == 'files' and con.execute('SELECT 1 FROM files WHERE path=?', (new,)).fetchone():
+                    problems.append(r[1]); continue
+                con.execute(f'UPDATE {table} SET {col}=? WHERE {key}=?', (new, r[0]))
+        con.commit()
+    if renamed or merged:
+        con.execute('INSERT INTO audit(at,user,action,target,detail) VALUES (?,?,?,?,?)',
+                    (now(), '', 'folder-numbers', '', f'{renamed} folders renamed, {merged} files merged'))
+        con.commit()
+        STATE['folders']['progress'] = 'updating the search index'
+        db.reindex_all(con)
+    con.close()
+    schedule_csv(1)
+    if problems:
+        log.warning('folder numbers: left in place because the name is taken: %s', '; '.join(problems[:20]))
+    return f'{renamed} folders renamed' + (f', {merged} files merged into existing folders' if merged else '') + \
+        (f', {len(problems)} files left in place (see Errors and messages)' if problems else '')
+
+
+def numbered_folders():
+    return [old for old, _ in files.area_folders() if (config.LIBRARY_ROOT / old).is_dir()]
+
+
+# ---------------------------------------------------------------- source addresses of saved web pages
+def sources():
+    """Fill the source link of records whose HTML file names its own address. Never overwrites one."""
+    con = db.connect()
+    rows = con.execute("""SELECT w.id, f.path FROM works w JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary'
+        JOIN files f ON f.id=wf.file_id WHERE f.filetype='html' AND f.missing=0 AND coalesce(w.url,'')=''""").fetchall()
+    n = 0
+    for r in rows:
+        try:
+            u = files.html_source(files.abs_path(r['path']))
+        except PermissionError:
+            continue
+        if u:
+            con.execute('UPDATE works SET url=?, updated_at=? WHERE id=?', (u, now(), r['id']))
+            db.reindex(con, r['id']); con.commit(); n += 1
+    con.close()
+    schedule_csv(1)
+    return f'{n} source links found in {len(rows)} saved web pages without one'
+
+
 # ---------------------------------------------------------------- covers
 def covers():
     con = db.connect()

@@ -103,7 +103,7 @@ if nf:
     check('unticked rename keeps the file in place', db.execute('SELECT path FROM files WHERE id=?', (nf[0],)).fetchone()[0] == new)
 
 # 5. a moved file is followed by the scan
-f3 = db.execute("SELECT f.id, f.path FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE f.path LIKE '03 %' LIMIT 1").fetchone()
+f3 = db.execute("SELECT f.id, f.path FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE f.path LIKE '%Design & HCI/%' LIMIT 1").fetchone()
 os.makedirs(os.path.join(lib, 'Moved test'), exist_ok=True)
 moved = 'Moved test/' + os.path.basename(f3['path'])
 os.rename(os.path.join(lib, f3['path']), os.path.join(lib, moved))
@@ -331,6 +331,32 @@ check('staging folder emptied', not [d for d in os.listdir(os.path.join(os.path.
                                      os.path.exists(os.path.join(os.path.dirname(dbp), 'incoming', d, f'Testauthor - 2020 - Zylophant Studies {tag}.txt'))])
 # clean up the approved test record (file to the BIN)
 req(f'/w/{w_up}/delete', {'csrf': csrf, 'with_files': '1'})
+
+# import folder stays when empty; subject folders lose their numbers; source links
+check('import folder is still there', os.path.isdir(os.path.join(lib, '_IMPORT')))
+nf = db.execute("SELECT id, path, name FROM files WHERE path LIKE 'Theses/%' AND missing=0 LIMIT 1").fetchone()
+if nf and not os.path.exists(os.path.join(lib, '09 Theses')):
+    # put one file back in a numbered folder next to the plain one: the job has to merge it
+    os.makedirs(os.path.join(lib, '09 Theses'))
+    os.rename(os.path.join(lib, nf['path']), os.path.join(lib, '09 Theses', nf['name']))
+    db.execute('UPDATE files SET path=? WHERE id=?', ('09 Theses/' + nf['name'], nf['id'])); db.commit()
+    req('/settings/catalog/job', {'csrf': csrf, 'job': 'folders'})
+    for _ in range(60):
+        time.sleep(1)
+        if not json.loads(req('/settings/jobs.json')[2])['folders']['running']:
+            break
+    now_at = db.execute('SELECT path FROM files WHERE id=?', (nf['id'],)).fetchone()[0]
+    check('numbered folder merged and gone', now_at.startswith('Theses/') and os.path.exists(os.path.join(lib, now_at))
+          and not os.path.exists(os.path.join(lib, '09 Theses')), now_at)
+rec = db.execute("SELECT id, title FROM works WHERE visibility='public' LIMIT 1 OFFSET 60").fetchone()
+for given, want in (('https://example.org/a?b=1', 'https://example.org/a?b=1'), ('javascript:alert(1)//x.y/z', '')):
+    req(f"/w/{rec['id']}", {'csrf': csrf, 'title': rec['title'], 'type': 'webpage', 'form': 'non-fiction', 'url': given,
+                            'notes': 'see https://example.org/n. <b>x</b>'})
+    got = db.execute('SELECT url FROM works WHERE id=?', (rec['id'],)).fetchone()[0]
+    check(f'source link saved as {want or "nothing"}', got == want, got)
+    page = req(f"/w/{rec['id']}")[2]
+    check('source link shown' if want else 'unsafe source not shown', ('<dt>Source</dt>' in page) == bool(want))
+check('addresses in notes are links, the rest is escaped', 'href="https://example.org/n"' in page and '&lt;b&gt;x' in page)
 
 print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)

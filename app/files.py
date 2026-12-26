@@ -1,5 +1,5 @@
 """Filesystem: safe paths inside the library, moving to the BIN, renaming, covers, comic pages."""
-import io, os, re, shutil, subprocess, time, unicodedata, zipfile
+import html, io, os, re, shutil, subprocess, time, unicodedata, zipfile
 from pathlib import Path
 from . import config
 from .db import jl
@@ -35,6 +35,14 @@ def exists(rel):
         return False
 
 
+def ensure_import_dir():
+    """The import folder is a permanent drop box: made when missing, never pruned."""
+    try:
+        (config.LIBRARY_ROOT / config.IMPORT_NAME).mkdir(exist_ok=True)
+    except OSError:
+        pass
+
+
 def bin_dir():
     return config.LIBRARY_ROOT / config.BIN_NAME
 
@@ -52,10 +60,11 @@ def move_to_bin(rel, reason):
 
 
 def prune_empty(d):
-    """Remove empty folders upwards (ignoring .DS_Store), never the library root or the BIN."""
+    """Remove empty folders upwards (ignoring .DS_Store), never the library root, the BIN or the import folder."""
     d = Path(d)
     root = config.LIBRARY_ROOT
-    while d != root and root in d.parents and d.name != config.BIN_NAME:
+    keep = (root / config.BIN_NAME, root / config.IMPORT_NAME)
+    while d != root and root in d.parents and d not in keep:
         try:
             entries = [e for e in os.listdir(d) if e != '.DS_Store']
             if entries:
@@ -136,8 +145,44 @@ def base_name(w, series_name=None):
     return (pre + core + post + tail).rstrip('. ')
 
 
+def area_folders():
+    """(old numbered name, name) of every subject folder. The numbers stay as internal codes only."""
+    return [(f'{c} {n}', n) for c, n in config.AREAS.items()] + [('99 ' + config.UNSORTED, config.UNSORTED)]
+
+
 def area_folder(code):
-    return f"{code} {config.AREAS[code]}" if code in config.AREAS else '99 Unsorted'
+    """The subject folder's name. A library that still has the numbered folder keeps using it until
+    Settings › Maintenance › Remove folder numbers has run, so one subject never gets two folders."""
+    name = config.AREAS.get(code, config.UNSORTED)
+    old = f"{code if code in config.AREAS else '99'} {name}"
+    return old if (config.LIBRARY_ROOT / old).is_dir() and not (config.LIBRARY_ROOT / name).exists() else name
+
+
+# ---------- where a saved web page came from ----------
+def web_url(s):
+    """A clean http(s) address, or '' (anything else must never become a link)."""
+    s = html.unescape(str(s or '')).strip()
+    return s if re.fullmatch(r'https?://[^\s<>"\'/?#]+\.[^\s<>"]+', s, re.I) and len(s) < 1000 else ''
+
+
+def html_source(p):
+    """The address a saved HTML page names as its own: the browser's "saved from" note, canonical link or og:url."""
+    try:
+        with open(p, 'rb') as fh:
+            t = fh.read(3_000_000).decode('utf-8', 'replace')
+    except OSError:
+        return ''
+    m = re.search(r'<!-- saved from url=\(\d+\)(\S+) -->', t[:4000])
+    if m and web_url(m.group(1)):
+        return web_url(m.group(1))
+    for tag, mark, attr in (('link', r'rel\s*=\s*["\']?canonical\b', 'href'), ('meta', r'property\s*=\s*["\']?og:url\b', 'content')):
+        for el in re.finditer(rf'<{tag}\b[^>]*>', t, re.I):
+            if re.search(mark, el.group(0), re.I):
+                v = re.search(rf'\b{attr}\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', el.group(0), re.I)
+                u = web_url(next((x for x in v.groups() if x), '')) if v else ''
+                if u:
+                    return u.split('#')[0]
+    return ''
 
 
 # ---------- permissions check for diagnostics ----------

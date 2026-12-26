@@ -1,5 +1,5 @@
 """SQLite access, schema and search index. One database file in DATA_DIR."""
-import json, sqlite3, threading
+import json, re, sqlite3, threading
 from contextlib import contextmanager
 from . import config
 
@@ -99,13 +99,19 @@ def init():
     con.executescript(SCHEMA)
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
-                              ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT')]:
+                              ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT'),
+                              ('works', 'url', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:
             con.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')
             if col == 'highlight':      # accounts made before the colour was a user setting keep the colour they had
                 con.execute("UPDATE users SET highlight=coalesce((SELECT value FROM settings WHERE key='highlight'), '#00a8f0')")
                 con.execute("DELETE FROM settings WHERE key='highlight'")
+            if col == 'url':            # source addresses were kept as a last line in the notes before they had a field
+                for wid, notes in con.execute("SELECT id, notes FROM works WHERE notes LIKE '%Source: http%'").fetchall():
+                    m = re.search(r'(?:^|\n)Source: (https?://\S+)\s*$', notes)
+                    if m:
+                        con.execute('UPDATE works SET url=?, notes=? WHERE id=?', (m.group(1), notes[:m.start()].strip(), wid))
     con.commit()
     if con.execute('SELECT count(*) FROM works').fetchone()[0] and \
             not con.execute('SELECT count(*) FROM works_fts').fetchone()[0]:
@@ -128,7 +134,7 @@ def fts_row(con, wid):
     people = ' '.join(jl(w['authors']))
     tags = [r[0] for r in con.execute('SELECT t.name FROM tags t JOIN work_tags wt ON wt.tag_id=t.id WHERE wt.work_id=?', (wid,))]
     s = con.execute('SELECT name FROM series WHERE id=?', (w['series_id'],)).fetchone() if w['series_id'] else None
-    meta = ' '.join(filter(None, [w['subtitle'], w['publisher'], w['container'], w['doi'], w['isbn'],
+    meta = ' '.join(filter(None, [w['subtitle'], w['publisher'], w['container'], w['doi'], w['isbn'], w['url'],
                                   ' '.join(jl(w['keywords'])), ' '.join(tags), s[0] if s else '', w['notes'],
                                   str(w['year'] or '')]))
     body = ' '.join(r[0] or '' for r in con.execute(

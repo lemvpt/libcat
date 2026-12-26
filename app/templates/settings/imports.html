@@ -15,7 +15,7 @@
         <div class="imp-main">
           <p class="imp-title"><a href="/w/{{ r.work_id }}">{{ r.title or r.orig_name }}</a>{% if r.subtitle %} <span class="muted">· {{ r.subtitle }}</span>{% endif %}</p>
           <p class="imp-meta">{% for a in r.authors %}{{ display_name(a) }}{% if not loop.last %}, {% endif %}{% else %}no author{% endfor %} · {{ r.year or 'n.d.' }} · {{ r.type }}{% if r.series_name %} · {{ r.series_name }}{% if r.series_index %} #{{ r.series_index }}{% endif %}{% endif %}
-            · {{ (r.area ~ ' ' ~ areas[r.area]) if r.area in areas else '99 Unsorted' }}{% if r.vis_after == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</p>
+            · {{ areas.get(r.area, 'Unsorted') }}{% if r.vis_after == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</p>
           <p class="imp-meta faint">{{ r.themes or 'no themes' }} · {{ r.filetype }} {{ human_size(r.size) }} · {{ r.orig_name }}{% if r.details.ocr %} · OCR{% endif %}</p>
           {% if r.state in ('queued', 'analysing', 'approve', 'approving', 'reject', 'rejecting', 'attach', 'attaching') %}<p class="imp-state">{{ {'queued': 'waiting to be analysed', 'analysing': 'analysing…', 'approve': 'approved, waiting to move', 'approving': 'moving into the library…', 'reject': 'rejected, waiting to move', 'rejecting': 'moving to the BIN…', 'attach': 'waiting to be added', 'attaching': 'adding to the record…'}[r.state] }}</p>{% endif %}
           {% if r.state in ('error', 'refused') %}<p class="bad">{{ 'Refused: ' if r.state == 'refused' }}{{ r.message }}</p>{% endif %}

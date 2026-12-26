@@ -717,9 +717,10 @@ def analyse(imp):
         except ValueError:
             pass
 
+    url = files.html_source(files.abs_path(f['path'])) if f['filetype'] == 'html' else None
     area = area_for(con, [t for t, _ in themes], form, typ, personal)
     if not area:
-        warnings.append('no subject area: it goes to "99 Unsorted" unless you choose one')
+        warnings.append('no subject area: it goes to "Unsorted" unless you choose one')
     if not meta.get('authors'):
         warnings.append('no author found')
     if not meta.get('year'):
@@ -734,11 +735,11 @@ def analyse(imp):
             series_id = c.execute('SELECT id FROM series WHERE name=?', (series_new,)).fetchone()[0]
         c.execute('''UPDATE works SET type=?, form=?, title=?, subtitle=?, authors=?, editors_only=?, year=?, publisher=?,
                      container=?, volume=?, doi=?, isbn=?, language=?, area=?, keywords=?, series_id=?, series_index=?,
-                     vis_after=?, confidence=?, updated_at=? WHERE id=?''',
+                     url=coalesce(nullif(url,''), ?), vis_after=?, confidence=?, updated_at=? WHERE id=?''',
                   (typ, form, (meta.get('title') or f['name'])[:500], meta.get('subtitle'), json.dumps(meta.get('authors', []), ensure_ascii=False),
                    meta.get('editors_only', 0), meta.get('year'), meta.get('publisher'), meta.get('container'), meta.get('volume'),
                    meta.get('doi'), meta.get('isbn'), meta.get('language'), area, json.dumps(kws, ensure_ascii=False),
-                   series_id, series_index if series_id else None, 'hidden' if personal else 'public', conf, now(), wid))
+                   series_id, series_index if series_id else None, url, 'hidden' if personal else 'public', conf, now(), wid))
         c.execute("DELETE FROM work_themes WHERE work_id=? AND source='import'", (wid,))
         for tid, sc in themes:
             c.execute("INSERT OR IGNORE INTO work_themes(work_id,theme_id,score,source) VALUES (?,?,?,'import')", (wid, tid, sc))

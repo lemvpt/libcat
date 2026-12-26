@@ -139,7 +139,7 @@ Readers can browse and read but cannot see hidden (personal) records. Admins can
 
 **Adding files.** Settings › Add records has three ways in, all ending in **Settings › Imports**:
 - **Upload:** drop files on the page or browse for them. Files are sent in pieces of 16 MB, so files larger than Cloudflare's 100 MB request limit work too (up to `UPLOAD_MAX_MB`). Uploads wait in `data/incoming/`, outside the library, until approved.
-- **Import folder:** put files in the library folder `_IMPORT` (e.g. through the synced library) and press *Process import folder*. Best for many or very large files. The scan never catalogues `_IMPORT`.
+- **Import folder:** put files in the library folder `_IMPORT` (e.g. through the synced library) and press *Process import folder*. Best for many or very large files. The scan never catalogues `_IMPORT`. The folder is always there: the app makes it at start and keeps it when it is empty.
 - **Unlinked files:** *Create a record for each* sends them through the same steps.
 
 Each file is analysed in the background, one at a time:
@@ -154,6 +154,10 @@ Imports are invisible to readers and left out of lists, counts, exports, author 
 **Fill from reference.** In a record's edit view (imports, records in review, records without DOI/ISBN), paste a DOI, an ISBN or an APA 7 reference and press *Look up*. The fields found are shown next to the current ones; *Fill empty fields* or *Replace ticked fields* fills the form, and nothing is saved until you press Save (or *Save and approve* for an import).
 
 **OCR for scans.** Settings › Maintenance › *Read scanned PDFs (OCR)* reads the first pages of PDFs without text, so they can be found by search. It takes about 10–20 seconds per file and does not change the files.
+
+**Subject folders** carry the name only (*Design & HCI*), without numbers. A library that still has numbered folders (*03 Design & HCI*) keeps using them until **Settings › Maintenance › Remove folder numbers** renames them and updates the catalog.
+
+**Source links.** Saved web pages (HTML) that name their own address get a *Source* link in the record's details. It can be edited; Settings › Maintenance › *Find source links* fills it for older records.
 
 Files dropped straight into the library still appear after **Settings › Maintenance › Scan library**, under *Unlinked files*. Files moved outside the site are followed by name and size.
 

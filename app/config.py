@@ -19,12 +19,14 @@ LOGIN_MAX_FAILS = int(os.environ.get('LOGIN_MAX_FAILS', '5'))      # per usernam
 LOGIN_WINDOW_MIN = int(os.environ.get('LOGIN_WINDOW_MIN', '15'))
 PAGE_SIZE = int(os.environ.get('PAGE_SIZE', '48'))
 
+# Subject areas: the code is internal (database, filters); folders and pages use the name only.
 AREAS = {
     '01': 'Theory & Criticism', '02': 'Art', '03': 'Design & HCI', '04': 'Games & Virtual Worlds',
     '05': 'Sound & Music', '06': 'Research Methods', '07': 'Technology', '08': 'Proceedings & Journals',
     '09': 'Theses', '10': 'Literature', '11': 'Comics', '12': 'Psychology & Cognition',
     '20': 'Audiobooks', '90': 'Personal',
 }
+UNSORTED = 'Unsorted'       # folder of works without a subject area
 TYPES = ['book', 'book-edited', 'chapter', 'article-journal', 'paper-conference', 'proceedings', 'thesis',
          'report', 'manual', 'standard', 'webpage', 'slides', 'fiction', 'comic', 'audiobook', 'image-set',
          'personal', 'other']

@@ -103,7 +103,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/maintenance', response_class=HTMLResponse)
     def s_maintenance(request: Request):
-        return page(request, 'maintenance', last_scan=json.loads(db.setting('last_scan') or 'null'))
+        return page(request, 'maintenance', numbered=jobs.numbered_folders(), last_scan=json.loads(db.setting('last_scan') or 'null'))
 
     @app.get('/settings/bin', response_class=HTMLResponse)
     def s_bin(request: Request):
@@ -117,7 +117,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def s_job(request: Request, job: str = Form('')):
         need_admin(request)
         fns = {'scan': jobs.scan, 'covers': jobs.covers, 'themes': jobs.assign_themes, 'csv': jobs.write_csv,
-               'reindex': lambda: (db.reindex_all(db.connect()), 'search index rebuilt')[1], 'ocr': jobs.ocr_scans}
+               'reindex': lambda: (db.reindex_all(db.connect()), 'search index rebuilt')[1], 'ocr': jobs.ocr_scans,
+               'folders': jobs.folder_numbers, 'sources': jobs.sources}
         if job == 'covers-retry':
             n = jobs.clear_failed_covers()
             job = 'covers'
@@ -483,7 +484,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         add('Library folder mounted', root.exists() and root.is_dir(), str(root))
         if root.exists():
             ok, m = files.check_rw(root); add('Library root: read/write/rename/delete', ok, m)
-            areas = sorted(d for d in root.iterdir() if d.is_dir() and re.match(r'\d\d ', d.name))
+            areas = [d for d in (root / files.area_folder(c) for c in config.AREAS) if d.is_dir()]
             if areas:
                 ok, m = files.check_rw(areas[0]); add(f'Area folder ({areas[0].name}): read/write/delete', ok, m)
             b = files.bin_dir()
