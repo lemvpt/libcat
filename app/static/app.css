@@ -151,6 +151,7 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .balloon[hidden]{display:none}
 .mode{flex-wrap:wrap}.mode .seg{flex:none}
 .mode .balloon{margin-bottom:10px}
+.mode-btn{display:none}
 
 /* ---------- list view ---------- */
 .rows{border-top:1px solid var(--rule)}
@@ -379,7 +380,13 @@ legend{padding:0}
   .side:not(.open){display:none}
   .side .brand{display:none}
   .main{padding:var(--s4) var(--gutR) var(--s8) var(--gut)}
-  .rec-head{border-top:1px solid var(--rule);padding-top:var(--s2)}
+  .rec{position:relative}
+  .rec .mode{display:contents}      /* one pencil / X button beside the title instead of the View and Edit pair */
+  .rec .mode .seg{display:none}
+  .rec .mode-btn{display:grid;position:absolute;top:-6px;right:-12px;width:44px;height:44px;color:var(--fg)}
+  .rec .mode-btn svg{width:20px;height:20px}
+  .rec .mode .balloon{margin:0 40px 0 0}
+  .rec:has(> .mode) .rec-head{padding-right:40px}
   .reader-page .topbar{display:none}
 }
 @media (max-width:620px){

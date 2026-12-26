@@ -10,6 +10,8 @@
       <a href="/w/{{ w.id }}" {% if not editing %}aria-current="true"{% endif %}>View</a>
       <a href="/w/{{ w.id }}?edit=1" {% if editing %}aria-current="true"{% endif %}>Edit</a>
     </div>
+    {% if editing %}<a class="icon-btn mode-btn" href="/w/{{ w.id }}" aria-label="Stop editing" title="Stop editing"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l11 11M15.5 4.5l-11 11"/></svg></a>
+    {% else %}<a class="icon-btn mode-btn" href="/w/{{ w.id }}?edit=1" aria-label="Edit record" title="Edit record"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5l.8-3.6L13.6 3.6a1.6 1.6 0 0 1 2.3 0l.5.5a1.6 1.6 0 0 1 0 2.3L7.1 15.7zM11.8 5.4l2.8 2.8"/></svg></a>{% endif %}
   </div>
   {% endif %}
 
