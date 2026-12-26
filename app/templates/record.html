@@ -60,6 +60,13 @@
       </div>
     </section>
 
+    {% if w.summary %}
+    <section aria-labelledby="h-summary">
+      <h2 class="label" id="h-summary">Summary</h2>
+      <p class="summary">{{ w.summary|linkify }}</p>
+    </section>
+    {% endif %}
+
     <section aria-labelledby="h-files">
       <h2 class="label" id="h-files">Files</h2>
       {% if not files %}<p class="balloon">No file attached to this record.</p>{% endif %}
@@ -143,6 +150,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="field w6"><label for="title">Title</label><input id="title" name="title" type="text" value="{{ w.title or '' }}" required></div>
       <div class="field w6"><label for="subtitle">Subtitle</label><input id="subtitle" name="subtitle" type="text" value="{{ w.subtitle or '' }}"></div>
+      <div class="field w6"><label for="summary">Summary <small>shown on the record only when filled in</small></label><textarea id="summary" name="summary" rows="6">{{ w.summary or '' }}</textarea></div>
       <div class="field w4"><label for="authors">Authors <small>one per line, “Family, Given”</small></label><textarea id="authors" name="authors" rows="3">{{ jl(w.authors)|join('\n') }}</textarea>
         <label class="check"><input type="checkbox" name="editors_only" {% if w.editors_only %}checked{% endif %}> These are editors</label></div>
       <div class="field w2"><label for="year">Year</label><input id="year" name="year" type="number" min="0" max="2100" value="{{ w.year or '' }}">

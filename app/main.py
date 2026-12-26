@@ -527,13 +527,13 @@ async def record_save(request: Request, wid: int):
             c.execute('INSERT OR IGNORE INTO series(name,kind,source) VALUES (?,?,?)', (g('series_new'), g('series_kind') or 'collection', 'manual'))
             series_id = c.execute('SELECT id FROM series WHERE name=?', (g('series_new'),)).fetchone()[0]
         c.execute('''UPDATE works SET type=?, form=?, title=?, subtitle=?, authors=?, editors_only=?, year=?, edition=?, volume=?,
-            publisher=?, container=?, doi=?, isbn=?, language=?, area=?, keywords=?, visibility=?, needs_review=?, notes=?, url=?,
+            publisher=?, container=?, doi=?, isbn=?, language=?, area=?, keywords=?, visibility=?, needs_review=?, summary=?, notes=?, url=?,
             series_id=?, series_index=?, updated_at=? WHERE id=?''',
             (g('type') or None, g('form') if g('form') in config.FORMS else 'non-fiction', g('title') or 'Untitled', g('subtitle'),
              json.dumps(authors, ensure_ascii=False), 1 if f.get('editors_only') else 0, year, g('edition'), g('volume'),
              g('publisher'), g('container'), g('doi'), g('isbn'), g('language'), g('area') or None,
              json.dumps(keywords, ensure_ascii=False), 'pending' if pending else 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
-             g('notes'), files.web_url(g('url')), series_id, g('series_index') or None, auth.now(), wid))
+             g('summary').replace('\r\n', '\n'), g('notes'), files.web_url(g('url')), series_id, g('series_index') or None, auth.now(), wid))
         # themes: checked boxes + optional new theme
         chosen = set(f.getlist('theme'))
         if g('theme_new'):
@@ -864,7 +864,7 @@ def comic_page(request: Request, fid: int, n: int):
 # ---------------------------------------------------------------- CSV export
 WORK_COLS = ['id', 'citekey', 'form', 'type', 'title', 'subtitle', 'authors', 'editors_only', 'year', 'edition', 'volume',
              'publisher', 'container', 'doi', 'isbn', 'url', 'language', 'area', 'series', 'series_index', 'themes', 'tags', 'keywords',
-             'visibility', 'needs_review', 'date_added', 'primary_filetype', 'filetypes', 'primary_file', 'notes']
+             'visibility', 'needs_review', 'date_added', 'primary_filetype', 'filetypes', 'primary_file', 'summary', 'notes']
 
 
 def works_csv_rows(ids=None, admin=True):
@@ -880,7 +880,7 @@ def works_csv_rows(ids=None, admin=True):
                w['year'], w['edition'], w['volume'], w['publisher'], w['container'], w['doi'], w['isbn'], w['url'], w['language'], w['area'],
                w['series'], w['series_index'], '; '.join(jl(w['themes'])), w['tagnames'] or '', '; '.join(jl(w['keywords'])),
                w['visibility'], w['needs_review'], w['date_added'], w['primary_filetype'], '; '.join(jl(w['filetypes'])),
-               w['pfile'], w['notes']]
+               w['pfile'], w['summary'], w['notes']]
 
 
 ADMIN_ONLY_COLS = ('citekey', 'date_added', 'notes', 'visibility', 'needs_review')

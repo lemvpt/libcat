@@ -358,6 +358,18 @@ for given, want in (('https://example.org/a?b=1', 'https://example.org/a?b=1'), 
     check('source link shown' if want else 'unsafe source not shown', ('<dt>Source</dt>' in page) == bool(want))
 check('addresses in notes are links, the rest is escaped', 'href="https://example.org/n"' in page and '&lt;b&gt;x' in page)
 
+# summary: hidden while empty, shown (escaped, to readers' search too) once written, hidden again when cleared
+check('no summary block without a summary', 'id="h-summary"' not in page and 'name="summary"' in req(f"/w/{rec['id']}?edit=1")[2])
+for given, shown in (('First line zyxsummary.\r\n\r\nSecond <i>line</i>.', True), ('  \n ', False)):
+    req(f"/w/{rec['id']}", {'csrf': csrf, 'title': rec['title'], 'type': 'webpage', 'form': 'non-fiction', 'summary': given})
+    page = req(f"/w/{rec['id']}")[2]
+    check('summary shown' if shown else 'cleared summary not shown', ('id="h-summary"' in page) == shown)
+    check('summary found by search' if shown else 'cleared summary not found', (f'href="/w/{rec["id"]}' in req('/?q=zyxsummary')[2]) == shown)
+    if shown:
+        check('summary is escaped, keeps its lines', 'Second &lt;i&gt;line' in page and
+              db.execute('SELECT summary FROM works WHERE id=?', (rec['id'],)).fetchone()[0] == 'First line zyxsummary.\n\nSecond <i>line</i>.')
+        check('summary in the CSV', 'zyxsummary' in req('/export/works.csv')[2])
+
 # saved web pages: the viewer adds the original address, keeps scripts off, leaves the file and download alone
 hf = db.execute("SELECT f.id, f.path, f.size, wf.work_id FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE f.filetype='html' AND wf.role='primary' AND f.missing=0 LIMIT 1").fetchone()
 if hf:

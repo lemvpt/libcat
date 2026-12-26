@@ -100,7 +100,7 @@ def init():
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
                               ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT'),
-                              ('works', 'url', 'TEXT')]:
+                              ('works', 'url', 'TEXT'), ('works', 'summary', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:
             con.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')
@@ -135,7 +135,7 @@ def fts_row(con, wid):
     tags = [r[0] for r in con.execute('SELECT t.name FROM tags t JOIN work_tags wt ON wt.tag_id=t.id WHERE wt.work_id=?', (wid,))]
     s = con.execute('SELECT name FROM series WHERE id=?', (w['series_id'],)).fetchone() if w['series_id'] else None
     meta = ' '.join(filter(None, [w['subtitle'], w['publisher'], w['container'], w['doi'], w['isbn'], w['url'],
-                                  ' '.join(jl(w['keywords'])), ' '.join(tags), s[0] if s else '', w['notes'],
+                                  ' '.join(jl(w['keywords'])), ' '.join(tags), s[0] if s else '', w['summary'], w['notes'],
                                   str(w['year'] or '')]))
     body = ' '.join(r[0] or '' for r in con.execute(
         '''SELECT ft.text FROM file_text ft JOIN work_files wf ON wf.file_id=ft.file_id
