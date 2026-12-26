@@ -1,6 +1,7 @@
 """Filesystem: safe paths inside the library, moving to the BIN, renaming, covers, comic pages."""
-import html, io, os, re, shutil, subprocess, time, unicodedata, zipfile
+import html, io, json, os, re, shutil, subprocess, time, unicodedata, zipfile
 from pathlib import Path
+from urllib.parse import urljoin
 from . import config
 from .db import jl
 
@@ -165,24 +166,132 @@ def web_url(s):
     return s if re.fullmatch(r'https?://[^\s<>"\'/?#]+\.[^\s<>"]+', s, re.I) and len(s) < 1000 else ''
 
 
+def _attr(tag, name):
+    m = re.search(rf'(?<![\w-]){name}\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', tag, re.I)
+    return html.unescape(next((x for x in m.groups() if x is not None), '')).strip() if m else ''
+
+
 def html_source(p):
-    """The address a saved HTML page names as its own: the browser's "saved from" note, canonical link or og:url."""
+    """The address a saved HTML page gives as its own, from the most to the least direct sign; '' when it gives none.
+    Only full http(s) addresses count: nothing is guessed from the title or the site's name."""
     try:
         with open(p, 'rb') as fh:
-            t = fh.read(3_000_000).decode('utf-8', 'replace')
+            t = fh.read(8_000_000).decode('utf-8', 'replace')
     except OSError:
         return ''
-    m = re.search(r'<!-- saved from url=\(\d+\)(\S+) -->', t[:4000])
+    top = t[:6000]
+    # notes left by the program that saved the page: browsers, SingleFile, HTTrack
+    for pat in (r'<!-- saved from url=\(\d+\)(\S+) -->', r'<!--\s*Page saved with SingleFile\s+url:\s*(\S+)',
+                r'<!-- Mirrored from (\S+) by HTTrack'):
+        m = re.search(pat, top)
+        if m:
+            u = m.group(1) if '://' in m.group(1) else 'http://' + m.group(1)
+            if web_url(u):
+                return web_url(u)
+    m = re.search(r'__wm\.wombat\("(https?://[^"]+)","(\d{14})"', t)          # a page saved from the Internet Archive
     if m and web_url(m.group(1)):
-        return web_url(m.group(1))
-    for tag, mark, attr in (('link', r'rel\s*=\s*["\']?canonical\b', 'href'), ('meta', r'property\s*=\s*["\']?og:url\b', 'content')):
-        for el in re.finditer(rf'<{tag}\b[^>]*>', t, re.I):
-            if re.search(mark, el.group(0), re.I):
-                v = re.search(rf'\b{attr}\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', el.group(0), re.I)
-                u = web_url(next((x for x in v.groups() if x), '')) if v else ''
-                if u:
-                    return u.split('#')[0]
+        return f'https://web.archive.org/web/{m.group(2)}/{web_url(m.group(1))}'
+    links = [(_attr(x, 'rel').lower().split(), _attr(x, 'href')) for x in re.findall(r'<link\b[^>]*>', t, re.I)]
+    metas = [((_attr(x, 'property') or _attr(x, 'name') or _attr(x, 'itemprop')).lower(), _attr(x, 'content'))
+             for x in re.findall(r'<meta\b[^>]*>', t, re.I)]
+    b = re.search(r'<base\b[^>]*>', t, re.I)
+    base = web_url(_attr(b.group(0), 'href')) if b else ''
+    named = [h for rel, h in links if 'canonical' in rel]
+    for key in ('og:url', 'twitter:url', 'citation_public_url', 'citation_abstract_html_url', 'dc.identifier', 'dcterms.identifier'):
+        named += [v for n, v in metas if n == key]
+    for v in named:
+        u = web_url(v) or (web_url(urljoin(base, v)) if base and v else '')
+        if u:
+            return u.split('#')[0]
+    for block in re.findall(r'<script\b[^>]*application/ld\+json[^>]*>(.*?)</script>', t, re.I | re.S):
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        nodes = data if isinstance(data, list) else data.get('@graph', [data]) if isinstance(data, dict) else []
+        for n in nodes if isinstance(nodes, list) else [nodes]:
+            if not isinstance(n, dict) or not re.search(r'Article|WebPage|BlogPosting|Report|Chapter', str(n.get('@type', ''))):
+                continue
+            me = n.get('mainEntityOfPage')
+            u = web_url(str((me.get('@id') if isinstance(me, dict) else me) or n.get('url') or ''))
+            if u:
+                return u.split('#')[0]
+    # "Save as" turns links inside the page into full addresses: several of them agreeing on one address give it away
+    ids = {x.lower() for x in re.findall(r'\b(?:id|name)\s*=\s*["\']([^"\']+)', t, re.I)}
+    seen = {}
+    for u, frag in re.findall(r'<a\b[^>]*?\shref\s*=\s*["\'](https?://[^"\'#]+)#([^"\']+)["\']', t, re.I):
+        if html.unescape(frag).lower() in ids:
+            seen.setdefault(html.unescape(u), set()).add(frag)
+    best = sorted(seen, key=lambda u: -len(seen[u]))
+    if best and len(seen[best[0]]) >= 3 and (len(best) == 1 or len(seen[best[0]]) > 2 * len(seen[best[1]])):
+        return web_url(best[0])
     return ''
+
+
+def fill_source(c, wid):
+    """Give a record without a source link the address named by one of its HTML files (main file first)."""
+    w = c.execute('SELECT url FROM works WHERE id=?', (wid,)).fetchone()
+    if not w or w['url']:
+        return ''
+    for r in c.execute("""SELECT f.path FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE wf.work_id=? AND f.filetype='html'
+                          AND f.missing=0 ORDER BY wf.role='primary' DESC, f.id""", (wid,)).fetchall():
+        try:
+            u = html_source(abs_path(r['path']))
+        except PermissionError:
+            continue
+        if u:
+            c.execute('UPDATE works SET url=? WHERE id=?', (u, wid))
+            return u
+    return ''
+
+
+def html_view(p, source, own_url):
+    """A saved web page prepared for the viewer: relative styles, images and links point to the page's original
+    address, links open in a new tab, links inside the page still jump. The file on disk is not touched.
+    Scripts stay off: the response's Content-Security-Policy sandboxes the page (see main.serve_html)."""
+    raw = Path(p).read_bytes()
+    m = re.search(rb'<meta[^>]+charset\s*=\s*["\']?([\w-]+)', raw[:4096], re.I)
+    enc = 'utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig' if raw[:3] == b'\xef\xbb\xbf' else m.group(1).decode() if m else 'utf-8'
+    try:
+        t = raw.decode(enc)
+    except (LookupError, UnicodeDecodeError):
+        try:
+            t = raw.decode('utf-8')
+        except UnicodeDecodeError:
+            t = raw.decode('cp1252', 'replace')
+    base = web_url(source) or 'https://source.invalid/'      # unknown address: relative parts just fail to load
+    old = re.search(r'<base\b[^>]*>', t, re.I)
+    if old and _attr(old.group(0), 'href'):
+        base = web_url(urljoin(base, _attr(old.group(0), 'href'))) or base
+    t = re.sub(r'<base\b[^>]*>', '', t, flags=re.I)
+
+    def meta(m):      # the page's own policies must not block its styles or send our address along
+        return '' if _attr(m.group(0), 'http-equiv').lower() in ('content-security-policy', 'refresh') \
+            or _attr(m.group(0), 'name').lower() == 'referrer' else m.group(0)
+
+    def link(m):      # both need a cross-origin permission that a sandboxed page does not get
+        return re.sub(r'\s(?:crossorigin|integrity)(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+))?(?=[\s/>])', '', m.group(0), flags=re.I)
+
+    def img(m):       # images a script would have filled in while scrolling
+        tag = m.group(0)
+        for a in ('srcset', 'src'):
+            lazy, now = _attr(tag, f'data-{a}'), _attr(tag, a)
+            if lazy and (not now or now.startswith('data:')):
+                tag = re.sub(rf'(?<![\w-]){a}\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', '', tag, flags=re.I)
+                tag = tag[:4] + f' {a}="{html.escape(lazy)}"' + tag[4:]
+        return tag
+
+    t = re.sub(r'<meta\b[^>]*>', meta, t, flags=re.I)
+    t = re.sub(r'<link\b[^>]*>', link, t, flags=re.I)
+    t = re.sub(r'<img\b[^>]*>', img, t, flags=re.I)
+    own = html.escape(own_url)
+    t = re.sub(r'(<a\b[^>]*?\shref\s*=\s*)(["\']?)#([^"\'\s>]*)\2', lambda m: f'{m[1]}"{own}#{m[3]}" target="_self"', t, flags=re.I)
+    # some pages stay invisible until their script has run; scripts are off here, so show them
+    add = (f'<base href="{html.escape(base)}" target="_blank">'
+           '<style>html,body{opacity:1!important;visibility:visible!important}</style>')
+    head = re.search(r'<head\b[^>]*>', t, re.I) or re.search(r'<html\b[^>]*>', t, re.I) or re.match(r'\s*<!doctype[^>]*>', t, re.I)
+    at = head.end() if head else 0
+    return (t[:at] + add + t[at:]).encode('utf-8', 'replace')
 
 
 # ---------- permissions check for diagnostics ----------

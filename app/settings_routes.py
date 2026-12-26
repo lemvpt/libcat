@@ -192,6 +192,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                         VALUES (?,?,?,?,?,?,?,?,1,?,?,?)''', (f'new{fid}', 'other', title, json.dumps(authors, ensure_ascii=False), eds, year,
                         'non-fiction', 'public', fr['date_added'] or auth.now(), auth.now(), 'created from an unlinked file')).lastrowid
                     c.execute("INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,'primary')", (wid, fid))
+                    files.fill_source(c, wid)
                     db.refresh_work_derived(c, wid); db.reindex(c, wid)
                 n += 1
                 if rename and not m:      # names already in the convention keep their (possibly fuller) author part
@@ -208,6 +209,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             with db.tx() as c:
                 for fid in ids:
                     c.execute("INSERT OR IGNORE INTO work_files(work_id,file_id,role) VALUES (?,?,'alternative')", (wid, fid)); n += 1
+                files.fill_source(c, wid)
                 db.refresh_work_derived(c, wid); db.reindex(c, wid)
             audit(request, 'attach-files', f'work:{wid}', f'{n} files')
             msg = f'{n} files attached to record {wid}'

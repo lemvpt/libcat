@@ -252,16 +252,12 @@ def numbered_folders():
 def sources():
     """Fill the source link of records whose HTML file names its own address. Never overwrites one."""
     con = db.connect()
-    rows = con.execute("""SELECT w.id, f.path FROM works w JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary'
+    rows = con.execute("""SELECT DISTINCT w.id FROM works w JOIN work_files wf ON wf.work_id=w.id
         JOIN files f ON f.id=wf.file_id WHERE f.filetype='html' AND f.missing=0 AND coalesce(w.url,'')=''""").fetchall()
     n = 0
     for r in rows:
-        try:
-            u = files.html_source(files.abs_path(r['path']))
-        except PermissionError:
-            continue
-        if u:
-            con.execute('UPDATE works SET url=?, updated_at=? WHERE id=?', (u, now(), r['id']))
+        if files.fill_source(con, r['id']):
+            con.execute('UPDATE works SET updated_at=? WHERE id=?', (now(), r['id']))
             db.reindex(con, r['id']); con.commit(); n += 1
     con.close()
     schedule_csv(1)

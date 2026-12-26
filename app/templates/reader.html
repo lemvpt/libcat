@@ -32,7 +32,7 @@
   </div>
   <div class="reader-stage" id="stage">
     {% if kind == 'pdf' %}<iframe src="/f/{{ f.id }}" title="{{ f.name }}"></iframe>
-    {% elif kind == 'text' %}<iframe src="/f/{{ f.id }}" title="{{ f.name }}" sandbox></iframe>
+    {% elif kind == 'text' %}<iframe {% if f.filetype == 'html' %}class="web" src="/f/{{ f.id }}?view=1" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"{% else %}src="/f/{{ f.id }}" sandbox{% endif %} title="{{ f.name }}"></iframe>
     {% elif kind == 'image' %}<img class="page" src="/f/{{ f.id }}" alt="{{ f.name }}">
     {% elif kind == 'audio' %}<audio controls preload="metadata" src="/f/{{ f.id }}"></audio>
     {% elif kind == 'book' %}

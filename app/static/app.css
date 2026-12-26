@@ -316,6 +316,7 @@ legend{padding:0}
 .reader-bar a{text-decoration:none}
 .reader-stage{flex:1;min-height:0;position:relative;background:var(--soft)}
 .reader-stage iframe,.reader-stage foliate-view{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.reader-stage iframe.web{background:#fff}
 .reader-stage img.page{display:block;max-width:100%;max-height:100%;margin:auto;position:absolute;inset:0;object-fit:contain}
 .reader-stage.scroll{overflow:auto}
 .reader-stage.scroll img.page{position:static;max-height:none;width:min(100%,1000px);margin:0 auto 8px}
@@ -353,7 +354,15 @@ legend{padding:0}
 .err-code{font-size:clamp(108px,17vw,216px);font-weight:200;line-height:.78;letter-spacing:-.03em;color:var(--title);margin-bottom:var(--s3)}
 
 /* ---------- responsive ---------- */
-@media (max-width:1100px){.rec{grid-template-columns:150px minmax(0,1fr);column-gap:var(--s4)}}
+@media (max-width:1100px){      /* no cover: the buttons go below the title and author, and the text gets the width */
+  .rec{grid-template-columns:minmax(0,1fr)}
+  .rec-side{grid-row:auto;order:1}
+  .rec-body{order:2;padding-left:0}
+  .rec-side .cover,.rec-side:not(:has(.actions)){display:none}
+  .rec-side .actions{flex-direction:row;margin-top:0}
+  .rec-side .actions .btn{flex:0 1 160px;min-width:0}
+  .rec-head{border-left:0;padding-left:0}
+}
 @media (max-width:900px){
   .app{display:block}
   .topbar{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);position:sticky;top:0;z-index:20;background:var(--bg);
@@ -370,11 +379,7 @@ legend{padding:0}
   .side:not(.open){display:none}
   .side .brand{display:none}
   .main{padding:var(--s4) var(--gutR) var(--s8) var(--gut)}
-  .rec{grid-template-columns:minmax(0,1fr)}
-  .rec-side{grid-row:auto;display:grid;grid-template-columns:120px minmax(0,1fr);gap:var(--s2)}
-  .rec-side .actions{margin-top:0}
-  .rec-head{border-left:0;padding-left:0;border-top:1px solid var(--rule);padding-top:var(--s2)}
-  .rec-body{padding-left:0}
+  .rec-head{border-top:1px solid var(--rule);padding-top:var(--s2)}
   .reader-page .topbar{display:none}
 }
 @media (max-width:620px){

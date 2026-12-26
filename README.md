@@ -157,7 +157,9 @@ Imports are invisible to readers and left out of lists, counts, exports, author 
 
 **Subject folders** carry the name only (*Design & HCI*), without numbers. A library that still has numbered folders (*03 Design & HCI*) keeps using them until **Settings › Maintenance › Remove folder numbers** renames them and updates the catalog.
 
-**Source links.** Saved web pages (HTML) that name their own address get a *Source* link in the record's details. It can be edited; Settings › Maintenance › *Find source links* fills it for older records.
+**Source links.** Saved web pages (HTML) that name their own address get a *Source* link in the record's details. Every HTML import, and every HTML file attached to a record without one, is searched for it: notes left by the program that saved the page, canonical and sharing tags, structured data, and links within the page. If there is none, the import says so and you can type it in. It can be edited; Settings › Maintenance › *Find source links* fills it for older records.
+
+**Saved web pages in the reader.** The page is shown with its original styles, images and fonts, which the reader's browser fetches from the original site (https only, without telling it where the request comes from). That needs a *Source* link, or full addresses in the file. Scripts, forms and frames stay off, links open in a new tab, and the file on disk is never changed. If the original site is gone or refuses, the page appears in plain layout.
 
 Files dropped straight into the library still appear after **Settings › Maintenance › Scan library**, under *Unlinked files*. Files moved outside the site are followed by name and size.
 

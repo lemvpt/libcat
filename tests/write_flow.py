@@ -358,5 +358,48 @@ for given, want in (('https://example.org/a?b=1', 'https://example.org/a?b=1'), 
     check('source link shown' if want else 'unsafe source not shown', ('<dt>Source</dt>' in page) == bool(want))
 check('addresses in notes are links, the rest is escaped', 'href="https://example.org/n"' in page and '&lt;b&gt;x' in page)
 
+# saved web pages: the viewer adds the original address, keeps scripts off, leaves the file and download alone
+hf = db.execute("SELECT f.id, f.path, f.size, wf.work_id FROM files f JOIN work_files wf ON wf.file_id=f.id WHERE f.filetype='html' AND wf.role='primary' AND f.missing=0 LIMIT 1").fetchone()
+if hf:
+    hp = os.path.join(lib, hf['path']); keep = open(hp, 'rb').read()
+    try:
+        open(hp, 'wb').write(b'<html><head><meta http-equiv="Content-Security-Policy" content="default-src none"><link rel="stylesheet" href="/a.css" integrity="x" crossorigin>'
+                             b'</head><body><a href="#part">x</a><img data-src="p.png" src="data:,"><script>1</script></body></html>')
+        db.execute("UPDATE works SET url='https://example.org/dir/page' WHERE id=?", (hf['work_id'],)); db.commit()
+        with op.open(f"{base}/f/{hf['id']}?view=1") as resp:
+            h, page = resp.headers, resp.read().decode()
+        csp = h.get('content-security-policy', '')
+        check('web page view: original address added', '<base href="https://example.org/dir/page"' in page and 'integrity' not in page and 'http-equiv' not in page)
+        check('web page view: jump links and lazy images', f"/f/{hf['id']}?view=1#part" in page and 'src="p.png"' in re.sub(r'data-src="p.png"', '', page))
+        check('web page view: sandboxed, no scripts', csp.startswith('sandbox') and 'allow-scripts' not in csp and 'allow-same-origin' not in csp
+              and "default-src 'none'" in csp and 'script-src' not in csp and h.get('referrer-policy') == 'no-referrer', csp)
+        check('web page download is untouched', '<base' not in req(f"/f/{hf['id']}?dl=1")[2])
+        check('reader uses the web page view', f"/f/{hf['id']}?view=1" in req(f"/read/{hf['id']}")[2])
+    finally:
+        open(hp, 'wb').write(keep)
+
+# imported web pages get a source link, wherever the page names its address; if it does not, the import says so
+pages = {'og': '<meta content="https://example.org/og-page" property="og:url">',
+         'relative': '<base href="https://example.org/dir/"><link href="../canon" rel="canonical">',
+         'jsonld': '<script type="application/ld+json">{"@type":"Article","mainEntityOfPage":{"@id":"https://example.org/ld-page"}}</script>',
+         'anchors': '<a href="https://example.org/self#a">1</a><a href="https://example.org/self#b">2</a><a href="https://example.org/self#c">3</a>'
+                    '<h2 id="a">a</h2><h2 id="b">b</h2><h2 id="c">c</h2>',
+         'none': '<a href="https://example.org/other">elsewhere</a><script type="application/ld+json">{bad</script>'}
+want = {'og': 'https://example.org/og-page', 'relative': 'https://example.org/canon', 'jsonld': 'https://example.org/ld-page',
+        'anchors': 'https://example.org/self', 'none': ''}
+for k, v in pages.items():
+    open(os.path.join(lib, '_IMPORT', f'Webauthor - 2021 - Source {k} {tag}.html'), 'w').write(
+        f'<html><head><title>Source {k} {tag}</title></head><body><p>Source {k} test {tag}</p>{v}</body></html>')
+req('/settings/imports', {'csrf': csrf, 'action': 'folder'})
+rows = {r['orig_name']: r for r in db.execute('SELECT i.id, i.orig_name, i.work_id FROM imports i WHERE orig_name LIKE ?', (f'Webauthor%{tag}.html',))}
+wait_imports([r['id'] for r in rows.values()])
+got = {k: (db.execute('SELECT url FROM works WHERE id=?', (rows[f'Webauthor - 2021 - Source {k} {tag}.html']['work_id'],)).fetchone()[0] or '') for k in pages}
+check('imported web pages get their source link', got == want, got)
+warn = db.execute('SELECT warnings FROM imports WHERE id=?', (rows[f'Webauthor - 2021 - Source none {tag}.html']['id'],)).fetchone()[0]
+check('import says when no source was found', 'no source address found' in warn, warn)
+for r in rows.values():
+    req('/settings/imports', {'csrf': csrf, 'action': 'reject', 'id': str(r['id'])})
+time.sleep(2)
+
 print('\nFAILURES: ' + ', '.join(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)

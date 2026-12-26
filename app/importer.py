@@ -717,7 +717,11 @@ def analyse(imp):
         except ValueError:
             pass
 
-    url = files.html_source(files.abs_path(f['path'])) if f['filetype'] == 'html' else None
+    url = None
+    if f['filetype'] == 'html':
+        url = files.html_source(files.abs_path(f['path'])) or None
+        if not url and not con.execute("SELECT 1 FROM works WHERE id=? AND coalesce(url,'')<>''", (wid,)).fetchone():
+            warnings.append('no source address found in the page: add it as "Source link" in the edit view if you know it')
     area = area_for(con, [t for t, _ in themes], form, typ, personal)
     if not area:
         warnings.append('no subject area: it goes to "Unsorted" unless you choose one')
@@ -917,6 +921,7 @@ def attach(imp):
         c.execute('UPDATE files SET path=?, name=? WHERE id=?', (new, os.path.basename(new), f['id']))
         _drop_record(c, imp['work_id'], True, f['id'])
         c.execute("INSERT OR IGNORE INTO work_files(work_id,file_id,role) VALUES (?,?,'alternative')", (target, f['id']))
+        files.fill_source(c, target)
         db.refresh_work_derived(c, target); db.reindex(c, target)
         c.execute('DELETE FROM imports WHERE id=?', (imp['id'],))
         c.execute('INSERT INTO audit(at,user,action,target,detail) VALUES (?,?,?,?,?)',

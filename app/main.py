@@ -649,6 +649,7 @@ async def record_files(request: Request, wid: int):
                 if role == 'primary':
                     c.execute("UPDATE work_files SET role='alternative' WHERE work_id=? AND role='primary'", (wid,))
                 c.execute('INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,?)', (wid, fr['id'], role))
+                files.fill_source(c, wid)
                 db.refresh_work_derived(c, wid); db.reindex(c, wid)
             audit(request, 'attach-file', f'work:{wid}', path)
             msg = 'File attached'
@@ -693,6 +694,7 @@ async def record_new(request: Request):
             fr = c.execute('SELECT date_added FROM files WHERE id=?', (fid,)).fetchone()
             if fr and fr[0]:
                 c.execute('UPDATE works SET date_added=? WHERE id=?', (fr[0], wid))
+            files.fill_source(c, wid)
         db.refresh_work_derived(c, wid); db.reindex(c, wid)
     audit(request, 'create', f'work:{wid}', title)
     bust_nav()
@@ -705,7 +707,7 @@ def _disposition(kind, name):
 
 
 @app.get('/f/{fid}')
-def serve_file(request: Request, fid: int, dl: int = 0):
+def serve_file(request: Request, fid: int, dl: int = 0, view: int = 0):
     f = get_file(request, fid)
     try:
         p = files.abs_path(f['path'])
@@ -713,7 +715,25 @@ def serve_file(request: Request, fid: int, dl: int = 0):
         raise HTTPException(404, 'Not found')
     if not p.exists() or not p.is_file():
         raise HTTPException(404, 'File not found on disk')
+    if view and not dl and f['filetype'] == 'html' and p.stat().st_size < 30_000_000:
+        return serve_html(request, p, fid)
     return _file_response(p, f, dl)
+
+
+# A saved page may fetch its styles, images, fonts and media from the web (https only), and nothing else: no scripts,
+# forms or frames, no access to this site or its cookies. Links open in a new tab.
+HTML_VIEW_CSP = ("sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src https: data:; "
+                 "style-src https: data: 'unsafe-inline'; font-src https: data:; media-src https: data:; "
+                 "form-action 'none'; frame-ancestors 'self'; upgrade-insecure-requests")
+
+
+def serve_html(request, p, fid):
+    row = db.get().execute("SELECT w.url FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=? AND wf.role='primary'", (fid,)).fetchone()
+    proto = request.headers.get('x-forwarded-proto', '').split(',')[0].strip()
+    own = f"{proto if proto in ('http', 'https') else request.url.scheme}://{request.headers.get('host', '')}/f/{fid}?view=1"
+    body = files.html_view(p, (row['url'] if row else '') or files.html_source(p), own)
+    return Response(body, media_type='text/html; charset=utf-8', headers={
+        'Content-Security-Policy': HTML_VIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-cache'})
 
 
 def _file_response(p, f, dl, extra=None):
@@ -721,7 +741,7 @@ def _file_response(p, f, dl, extra=None):
     ft = (f['filetype'] or '').lower()
     headers = {'Content-Disposition': _disposition('attachment' if dl else 'inline', p.name), **(extra or {})}
     if ft in ('html', 'htm', 'txt', 'svg', 'xml') or mt in ('text/html', 'image/svg+xml'):
-        headers['Content-Security-Policy'] = 'sandbox; default-src none; img-src data:; style-src unsafe-inline'
+        headers['Content-Security-Policy'] = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
         if mt == 'text/html' and not dl:
             mt = 'text/html'
     elif ft == 'pdf':
