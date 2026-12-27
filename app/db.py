@@ -112,6 +112,13 @@ def init():
                     m = re.search(r'(?:^|\n)Source: (https?://\S+)\s*$', notes)
                     if m:
                         con.execute('UPDATE works SET url=?, notes=? WHERE id=?', (m.group(1), notes[:m.start()].strip(), wid))
+    # entries without a path point to no file (the attach form once accepted an empty path)
+    for (fid,) in con.execute("SELECT id FROM files WHERE trim(coalesce(path,''))=''").fetchall():
+        wids = [r[0] for r in con.execute('SELECT work_id FROM work_files WHERE file_id=?', (fid,))]
+        for table, col in (('work_files', 'file_id'), ('file_text', 'file_id'), ('files', 'id')):
+            con.execute(f'DELETE FROM {table} WHERE {col}=?', (fid,))
+        for wid in wids:
+            refresh_work_derived(con, wid); reindex(con, wid)
     con.commit()
     if con.execute('SELECT count(*) FROM works').fetchone()[0] and \
             not con.execute('SELECT count(*) FROM works_fts').fetchone()[0]:

@@ -81,6 +81,20 @@ check('unlinked listed', _h.escape(new, quote=False) in req('/settings/unlinked'
 req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'attach', 'path': new, 'role': 'primary'})
 check('attached back', db.execute("SELECT role FROM work_files WHERE file_id=? AND work_id=?", (fid, wid)).fetchone()[0] == 'primary')
 
+# attach refuses anything that is not a file of the library, and leaves no trace
+n_files = db.execute('SELECT count(*) FROM files').fetchone()[0]
+for bad in ('', '   ', '/', '.', './', '..', '../x', os.path.dirname(new), 'No such/file.pdf', '_BIN', '@staging/x', '@staging', 'a\0b', 'x' * 400):
+    u = req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'attach', 'path': bad, 'role': 'primary', 'rename': '1'})
+    check(f'attach refused: {bad[:20]!r}', u[0] == 200 and 'err=1' in u[1] and db.execute('SELECT count(*) FROM files').fetchone()[0] == n_files
+          and db.execute('SELECT count(*) FROM work_files WHERE work_id=?', (wid,)).fetchone()[0] == 1, u[:2])
+req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'attach', 'path': '/' + os.path.dirname(new) + '//./' + os.path.basename(new) + ' ', 'role': 'primary'})
+check('attach tidies the path', db.execute('SELECT count(*) FROM files').fetchone()[0] == n_files)
+# an entry without a path (made by older versions) must never move a folder
+db.execute("INSERT INTO files(id,path,name,filetype,size) VALUES (99999901,'','library','none',0)"); db.commit()
+u = req('/settings/catalog/unlinked', {'csrf': csrf, 'action': 'bin', 'file': ['99999901']})
+check('empty path: nothing moved, reported', 'err=1' in u[1] and os.path.exists(os.path.join(lib, new)), u[1])
+db.execute('DELETE FROM files WHERE id=99999901'); db.commit()
+
 # 4. move to BIN, then restore by hand and scan
 req(f'/w/{wid}/files', {'csrf': csrf, 'action': 'bin', 'file_id': str(fid)})
 binp = os.path.join(lib, '_BIN', 'deleted from website', new)

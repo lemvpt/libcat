@@ -1,5 +1,5 @@
 """Filesystem: safe paths inside the library, moving to the BIN, renaming, covers, comic pages."""
-import html, io, json, os, re, shutil, subprocess, time, unicodedata, zipfile
+import html, io, json, os, posixpath, re, shutil, subprocess, time, unicodedata, zipfile
 from pathlib import Path
 from urllib.parse import urljoin
 from . import config
@@ -36,6 +36,26 @@ def exists(rel):
         return False
 
 
+def library_file(typed):
+    """A path typed by a person -> the catalog path of an existing file in the library, or ValueError saying what is wrong."""
+    rel = nfc((typed or '').strip().strip('/').strip())
+    if not rel:
+        raise ValueError('type the path of a file in the library')
+    if '\0' in rel or '..' in rel.split('/') or rel.startswith(STAGE):
+        raise ValueError('not a valid library path: ' + rel.replace('\0', ''))
+    rel = posixpath.normpath(rel)
+    if rel.split('/')[0] in (config.BIN_NAME, config.IMPORT_NAME):
+        raise ValueError(f'files in {rel.split("/")[0]} cannot be attached')
+    try:
+        p = abs_path(rel)
+        if p.is_file():
+            return rel
+        found = p.exists()
+    except (OSError, ValueError):          # outside the library, or a name the disk refuses
+        found = False
+    raise ValueError(('that is a folder, not a file: ' if found else 'no such file in the library: ') + rel)
+
+
 def ensure_import_dir():
     """The import folder is a permanent drop box: made when missing, never pruned."""
     try:
@@ -51,6 +71,8 @@ def bin_dir():
 def move_to_bin(rel, reason):
     """Move a file into LIBRARY/_BIN/<reason>/<original path>. Returns the new absolute path."""
     src = abs_path(rel)
+    if not (rel or '').strip() or not src.is_file():      # never a folder: an empty path is the library itself
+        raise FileNotFoundError(f'no such file in the library: {rel or "(empty path)"}')
     dst = bin_dir() / reason / rel
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():

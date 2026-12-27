@@ -224,7 +224,7 @@
       <form method="post" action="/w/{{ w.id }}/files" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="attach">
         <label for="attach" class="faint">Attach a file by its path</label>
-        <input id="attach" name="path" type="text" placeholder="Art/Some file.pdf" style="min-width:280px;flex:1">
+        <input id="attach" name="path" type="text" placeholder="Art/Some file.pdf" required pattern=".*[^\s\/].*" title="The path of a file in the library, such as Art/Some file.pdf" style="min-width:280px;flex:1">
         <select name="role" aria-label="Role"><option>alternative</option><option>primary</option><option>part</option><option>ancillary</option></select>
         <label class="check"><input type="checkbox" name="rename" value="1" checked> Rename to the standard name</label>
         <button class="btn small ghost" type="submit">Attach</button>

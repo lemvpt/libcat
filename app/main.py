@@ -642,11 +642,9 @@ async def record_files(request: Request, wid: int):
             audit(request, 'detach-file', f'work:{wid}', str(fid))
             msg = 'File detached; it is now listed under Settings › Unlinked files'
         elif action == 'attach':
-            path = files.nfc((f.get('path') or '').strip().strip('/'))
+            path = files.library_file(f.get('path'))
             fr = con.execute('SELECT * FROM files WHERE path=?', (path,)).fetchone()
             if not fr:
-                if not files.exists(path):
-                    raise ValueError('No such file in the library: ' + path)
                 fr_id = jobs.add_file_row(path)
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fr_id,)).fetchone()
             role = f.get('role') if f.get('role') in ('primary', 'alternative', 'part', 'ancillary') else 'alternative'

@@ -163,7 +163,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         rename = bool(f.get('rename'))
         con = db.get()
         n = renamed = 0
-        problems = []
+        problems, failed = [], []
         if action == 'records':
             user = request.state.user['username']
             for fid in ids:
@@ -222,9 +222,12 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         elif action == 'bin':
             for fid in ids:
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
+                if not fr:
+                    continue
                 try:
                     dst = files.move_to_bin(fr['path'], 'unlinked files')
-                except OSError as e:
+                except OSError:
+                    failed.append(fr['path'])
                     continue
                 with db.tx() as c:
                     c.execute('''INSERT INTO removed_files(path,name,sha256,size,date_added,reason,moved_to,removed_at)
@@ -233,12 +236,14 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                 n += 1
             audit(request, 'bin-unlinked', 'files', f'{n} files')
             msg = f'{n} files moved to the BIN'
+            if failed:
+                msg += f' · {len(failed)} could not be moved (not on disk? Scan the library, then see Missing files): ' + '; '.join(failed[:5])
         else:
             msg = 'Nothing selected'
         if problems:
             msg += ' · not renamed: ' + '; '.join(problems[:5])
         bust_nav()
-        return back('/settings/unlinked', msg)
+        return back('/settings/unlinked', msg, err=bool(failed))
 
     @app.get('/settings/catalog/bulk', response_class=HTMLResponse)
     def s_bulk_preview(request: Request):
