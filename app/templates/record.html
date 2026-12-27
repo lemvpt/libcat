@@ -2,7 +2,7 @@
 {% block title %}{{ w.title }} · {{ site }}{% endblock %}
 {% block content %}
 {% set primary = (files|selectattr('role', 'equalto', 'primary')|list or files)|first %}
-<article class="rec">
+<article class="rec{% if editing %} editing{% endif %}">
   {% if admin %}
   <div class="mode">
     {% include '_msg.html' %}

@@ -200,7 +200,9 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .pager .next{text-align:right}
 
 /* ---------- record ---------- */
-.rec{display:grid;grid-template-columns:200px minmax(0,1fr);column-gap:var(--s6);row-gap:var(--s4)}
+.rec{--text:80ch}                /* one width for the title, the text, the files and the details */
+.rec.editing{--text:980px}
+.rec{display:grid;grid-template-columns:200px minmax(0,calc(var(--text) + var(--s3) + 1px));column-gap:var(--s6);row-gap:var(--s4)}
 .rec-side{grid-row:span 3}
 .rec-side .cover{aspect-ratio:3/4;width:100%}
 .rec-side .actions{display:flex;flex-direction:column;gap:var(--s1);margin-top:var(--s2)}
@@ -210,13 +212,14 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .rec-head .subtitle{font-size:20px;font-weight:300;margin-top:6px}
 .rec-head .by{margin-top:var(--s2);font-size:17px;font-weight:600}
 .rec-head .by a{text-decoration:none}.rec-head .by a:hover{color:var(--accent)}
-.rec-body{padding-left:calc(var(--s3) + 1px);display:flex;flex-direction:column;gap:var(--s6)}
+.rec-body{margin-top:calc(-1 * var(--s2));padding-left:calc(var(--s3) + 1px);display:flex;flex-direction:column;gap:var(--s6)}
+.rec-body section:has(> .citation){margin-bottom:var(--s2)}
 .rec-body section > .label{display:block;margin-bottom:var(--s2)}
 .mode{display:flex;justify-content:flex-end;align-items:center;gap:var(--s2);grid-column:1 / -1;margin-bottom:calc(-1 * var(--s2))}
-.citation{display:flex;align-items:flex-start;gap:var(--s2);font-size:15px;line-height:1.6;margin:-8px -12px;padding:8px 12px;border-radius:var(--r);cursor:copy}
+.citation{display:flex;align-items:flex-start;gap:var(--s2);font-size:15px;line-height:1.6;padding:12px var(--s2);border:1px solid var(--hair);border-radius:var(--r);cursor:copy}
 .citation:hover{background:var(--soft)}
 .citation:hover .copy-btn{color:var(--accent)}
-.citation p{flex:1;min-width:0;max-width:80ch;padding-left:2em;text-indent:-2em;overflow-wrap:anywhere}
+.citation p{flex:1;min-width:0;padding-left:2em;text-indent:-2em;overflow-wrap:anywhere}
 .copy-btn{margin-top:-4px;border-radius:var(--r)}
 .copy-btn.done{color:var(--ok)}
 .citation a{text-decoration-color:var(--accent);text-underline-offset:3px}
@@ -225,7 +228,7 @@ dl.meta dt,dl.meta dd{padding:8px 0;border-bottom:1px solid var(--hair);margin:0
 dl.meta dt{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding-right:var(--s3);padding-top:10px}
 dl.meta dd{overflow-wrap:anywhere}
 dl.meta dd.notes{white-space:pre-line}
-.summary{max-width:75ch;font-size:14px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+.summary{font-size:14px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
 .summary.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6;overflow:hidden}
 .summary-more{margin-top:var(--s2);margin-bottom:var(--s1);font-size:13px}
 dl.meta a{text-decoration-color:var(--hair);text-underline-offset:3px}
@@ -240,13 +243,13 @@ dl.meta a:hover{color:var(--accent);text-decoration-color:var(--accent)}
 .file .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .file .acts .copy-btn{margin:-3px 0 0}
 .file .missing{color:var(--danger);font-weight:600}
-.series-list{border-top:1px solid var(--hair);max-width:80ch}
+.series-list{border-top:1px solid var(--hair)}
 .series-list a{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--s1);padding:6px 0;border-bottom:1px solid var(--hair);text-decoration:none;font-size:14px;color:var(--muted)}
 .series-list a .n{color:var(--faint);font-variant-numeric:tabular-nums}
 .series-list a[aria-current="page"]{color:var(--fg);font-weight:600}
 .series-list a[aria-current="page"] .n{color:var(--accent)}
 .series-list a:hover{color:var(--accent)}
-.hist{font-size:13px;color:var(--muted);max-width:90ch}
+.hist{font-size:13px;color:var(--muted)}
 .hist li{padding:6px 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}
 
 /* ---------- forms ---------- */
@@ -360,12 +363,19 @@ legend{padding:0}
 .err-code{font-size:clamp(108px,17vw,216px);font-weight:200;line-height:.78;letter-spacing:-.03em;color:var(--title);margin-bottom:var(--s3)}
 
 /* ---------- responsive ---------- */
-@media (max-width:1100px){      /* no cover: the buttons go below the title and author, and the text gets the width */
-  .rec{grid-template-columns:minmax(0,1fr)}
-  .rec-side{grid-row:auto;order:1}
-  .rec-body{order:2;padding-left:0}
-  .rec-side .cover,.rec-side:not(:has(.actions)){display:none}
-  .rec-side .actions{flex-direction:row;margin-top:0}
+@media (min-width:1101px){      /* cover and buttons stay where they are while the details scroll */
+  .rec-side{position:sticky;top:var(--field-top);align-self:start}
+}
+@media (max-width:1100px){      /* one column: a small cover above the title, the buttons below it */
+  .rec{grid-template-columns:minmax(0,1fr);max-width:var(--text)}
+  .rec-side{display:contents}
+  .rec-side .cover{order:1;width:120px;margin-bottom:calc(-1 * var(--s2))}
+  .rec-side .cover.none{display:none}      /* the stand-in only repeats the title */
+  .rec-head{order:2}
+  .rec-head .by{margin-top:var(--s1)}
+  .rec-head .subtitle{margin-top:4px}
+  .rec-side .actions{order:3;flex-direction:row;margin-top:0}
+  .rec-body{order:4;margin-top:calc(-1 * var(--s1));padding-left:0}
   .rec-side .actions .btn{flex:0 1 160px;min-width:0}
   .rec-head{border-left:0;padding-left:0}
 }
@@ -391,7 +401,8 @@ legend{padding:0}
   .rec .mode-btn{display:grid;position:absolute;top:-6px;right:-12px;width:44px;height:44px;color:var(--fg)}
   .rec .mode-btn svg{width:20px;height:20px}
   .rec .mode .balloon{margin:0 40px 0 0}
-  .rec:has(> .mode) .rec-head{padding-right:40px}
+  .rec:has(> .mode):not(:has(.rec-side .cover:not(.none))) .rec-head{padding-right:40px}
+  .rec-side .cover{width:96px}
   .reader-page .topbar{display:none}
 }
 @media (max-width:620px){
@@ -629,3 +640,4 @@ code.big{white-space:nowrap}
   .rec .mode .seg{height:32px;align-items:center}
   .rec .mode .balloon{margin:0;padding:5px 14px;font-size:14px}   /* one line fits the row; a longer message pushes the page down */
 }
+@media (max-width:1100px){.rec-side:has(.cover:not(.none)) ~ .rec-head h1{margin-top:0}}      /* below the cover, not level with the search field */
