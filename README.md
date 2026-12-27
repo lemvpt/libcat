@@ -128,10 +128,26 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
   - **Catalog:** add records (upload files, process the import folder, or make an empty record); **imports** waiting for approval; the **review queue** (edit title, authors, year, type and form of many records at once, mark them reviewed, rename their files); unlinked and missing files; file types; export; maintenance (scan, covers, themes, search index, CSV, and shortcuts to hidden records, records with missing files and records without a file); share links; the BIN.
   - **Classification:** **author names** (finds the same person spelled in different ways and merges the spellings), themes and tags.
   - **Users:** accounts, adding a user, failed sign-ins, and the **yearly subscription** (below).
-  - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options (site title, citation style).
+  - **System:** diagnostics (permission probes, tools, database integrity), errors and messages, activity (an audit trail of every change), options (site title, citation style, weekly reminder).
   - Making records from unlinked files runs the same analysis as uploads (below); when approved, the files move to their subject folder with the standard name (you can untick this to leave them where they are).
 
-Readers can browse and read but cannot see hidden (personal) records. Admins can see everything and edit.
+Readers can browse and read but cannot see hidden (personal) records. Contributors are readers who can also send files. Admins can see everything and edit.
+
+**Contributors.** In place of the settings icon they have an *Add files* icon, which opens a page with only the upload area. Each finished upload goes to the library folder `_IMPORT` as `<username> - <file name>`, is analysed like any other import, and waits under **Settings › Imports** marked *sent by …*. The contributor is told that the files were submitted for review and will be in the catalog after approval. The prefix is not used in the analysis and disappears when the file is approved. Contributors reach no settings page. Give the role when adding a user, or change it in the accounts table.
+
+**Weekly reminder.** Settings › Options › *Weekly reminder* emails one address on the chosen day and time with the number of files waiting for approval (on the Imports page, or still unprocessed in `_IMPORT`) and a link to them; no file names or titles are sent, and no email goes out when nothing is waiting. It needs a mail server, set in `.env` (the password is never stored in the database or shown):
+
+```
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls     # or ssl (usually port 465), or none
+SMTP_USER=libcat@example.com
+SMTP_PASSWORD='app password'
+SMTP_FROM=libcat@example.com
+TIMEZONE=Europe/Lisbon     # for the reminder's day and time
+```
+
+Then `docker compose up -d` and use **Save and send a test**. If a reminder cannot be sent, it is tried again every half hour for a day, and the page shows the error.
 
 **Share links.** On a public record, an administrator's share icon next to a file makes a link that downloads that one file without signing in. The link is copied and shown once (only a hash is stored), and expires after 30 days by default. Settings › Share links lists every link with its download count, can revoke links and sets how long new links last. Hidden records cannot be shared; each download is recorded in Activity.
 

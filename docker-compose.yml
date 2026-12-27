@@ -17,6 +17,13 @@ services:
       BIN_NAME: ${BIN_NAME:-_BIN}
       IMPORT_NAME: ${IMPORT_NAME:-_IMPORT}
       UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-2048}
+      TIMEZONE: ${TIMEZONE:-Europe/Lisbon}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       # The library, read/write (renames, moves, files sent to _BIN). It can live on another disk or a network
       # share, e.g. /Volumes/<disk>/Biblioteca on macOS. create_host_path:false makes the container refuse to start

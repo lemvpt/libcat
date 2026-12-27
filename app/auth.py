@@ -105,12 +105,15 @@ def set_cookie(resp, token):
                     secure=config.COOKIE_SECURE, samesite='lax', path='/')
 
 
+ROLES = ('reader', 'contributor', 'admin')      # a contributor is a reader who can also send files for approval
+
+
 def create_user(username, password, role='reader'):
     username = username.strip()
     if not username or len(username) > 64:
         raise ValueError('invalid username')
-    if role not in ('admin', 'reader'):
-        raise ValueError('role must be admin or reader')
+    if role not in ROLES:
+        raise ValueError('role must be one of: ' + ', '.join(ROLES))
     if YEAR_NAME.fullmatch(username):
         raise ValueError('four-digit names are reserved for the yearly subscription')
     with db.tx() as c:

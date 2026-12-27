@@ -17,6 +17,14 @@ COOKIE_SECURE = os.environ.get('COOKIE_SECURE', '1') != '0'   # set 0 only for p
 SESSION_DAYS = int(os.environ.get('SESSION_DAYS', '30'))
 LOGIN_MAX_FAILS = int(os.environ.get('LOGIN_MAX_FAILS', '5'))      # per username+IP in the window
 LOGIN_WINDOW_MIN = int(os.environ.get('LOGIN_WINDOW_MIN', '15'))
+# Weekly reminder email (Settings > Options). The mail server is set here only; nothing is sent without SMTP_HOST.
+SMTP_HOST = os.environ.get('SMTP_HOST', '').strip()
+SMTP_PORT = int(os.environ.get('SMTP_PORT') or '587')
+SMTP_SECURITY = (os.environ.get('SMTP_SECURITY') or 'starttls').strip().lower()     # starttls, ssl or none
+SMTP_USER = os.environ.get('SMTP_USER', '').strip()
+SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '')
+SMTP_FROM = (os.environ.get('SMTP_FROM') or (SMTP_USER if '@' in SMTP_USER else '')).strip()
+TIMEZONE = (os.environ.get('TIMEZONE') or 'Europe/Lisbon').strip()      # for the reminder's day and time
 PAGE_SIZE = int(os.environ.get('PAGE_SIZE', '48'))
 
 # Subject areas: the code is internal (database, filters); folders and pages use the name only.

@@ -2,9 +2,10 @@
 FROM python:3.12-slim
 
 # poppler: PDF covers, page counts and text; libarchive-tools: bsdtar for CBR/CBZ comics;
-# tesseract (English + Portuguese): reads scanned PDFs when importing and for the OCR maintenance job
+# tesseract (English + Portuguese): reads scanned PDFs when importing and for the OCR maintenance job;
+# tzdata: local time for the weekly reminder
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils libarchive-tools tesseract-ocr tesseract-ocr-eng tesseract-ocr-por \
+ && apt-get install -y --no-install-recommends poppler-utils libarchive-tools tesseract-ocr tesseract-ocr-eng tesseract-ocr-por tzdata \
  && rm -rf /var/lib/apt/lists/*
 
 # MALLOC_*: glibc keeps one memory arena per thread and rarely gives memory back; two arenas and a low trim

@@ -1,7 +1,8 @@
 {% extends 'settings/_layout.html' %}
 {% block heading %}Options{% endblock %}
 {% block body %}
-<section class="sec">
+<section class="sec divided">
+  <h2>General</h2>
   <form class="form" method="post" action="/settings/catalog/options">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field"><label for="st">Site title</label><input id="st" name="site_title" type="text" value="{{ site }}"></div>
@@ -10,6 +11,21 @@
       <option value="0" {% if sentence != '1' %}selected{% endif %}>As stored in the catalog</option></select>
       <small>Sentence case lowercases capitalised words; proper nouns may need a manual fix after copying.</small></div>
     <div class="form-actions"><button class="btn small" type="submit">Save options</button></div>
+  </form>
+</section>
+
+<section class="sec divided" id="reminder">
+  <h2>Weekly reminder</h2>
+  <p>An email once a week with the number of files waiting for approval. Nothing is sent when none are waiting.</p>
+  {% if not smtp_ok %}<p class="balloon">No mail server is set, so nothing can be sent yet. Add <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and <code>SMTP_FROM</code> to the <code>.env</code> file and restart the container.</p>{% endif %}
+  <form class="form" method="post" action="/settings/options/reminder">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field w6"><label class="check"><input type="checkbox" name="on" value="1" {% if rem.on %}checked{% endif %}> Send the weekly reminder</label></div>
+    <div class="field w2"><label for="re">Send to</label><input id="re" name="email" type="email" value="{{ rem.email }}" autocomplete="off" placeholder="name@example.com"></div>
+    <div class="field w2"><label for="rd">Day</label><select id="rd" name="day">{% for d in days %}<option value="{{ loop.index0 }}" {% if rem.day == loop.index0 %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></div>
+    <div class="field w2"><label for="rt">Time <small>{{ rem.timezone }}</small></label><input id="rt" name="time" type="time" value="{{ rem.time }}" required></div>
+    {% if rem.sent or rem.error %}<p class="field w6 small">{% if rem.error %}<span class="bad">Last attempt failed: {{ rem.error }}</span>{% else %}<span class="faint">Last sent {{ rem.sent }}</span>{% endif %}</p>{% endif %}
+    <div class="form-actions"><button class="btn small" type="submit" name="action" value="save">Save reminder</button>{% if smtp_ok %}<button class="btn small ghost" type="submit" name="action" value="test">Save and send a test</button>{% endif %}</div>
   </form>
 </section>
 {% endblock %}

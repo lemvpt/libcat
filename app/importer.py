@@ -17,6 +17,7 @@ from .db import jl
 
 log = logging.getLogger('ler.import')
 STAGE = files.STAGE
+_folder_lock = threading.Lock()      # one at a time registers files found in the import folder
 ALLOWED = {'pdf', 'epub', 'mobi', 'azw', 'azw3', 'fb2', 'djvu', 'cbz', 'cbr', 'txt', 'rtf', 'doc', 'docx', 'odt', 'ppt',
            'pptx', 'html', 'htm', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'mp3', 'm4a', 'm4b'}
 UA = 'libcat/1.0 (personal library catalogue; python-urllib)'
@@ -606,7 +607,7 @@ def analyse(imp):
     p = files.abs_path(f['path'])
     warnings = []
     keep = json.loads(con.execute('SELECT details FROM imports WHERE id=?', (imp['id'],)).fetchone()[0] or '{}')
-    details = {k: v for k, v in keep.items() if k in ('keep_place', 'attach_to')}     # choices made before the analysis
+    details = {k: v for k, v in keep.items() if k in ('keep_place', 'attach_to', 'contributor')}     # choices made before the analysis
     ext = (f['ext'] or '').lower()
     kind = sniff(p)
     if kind in ('program', 'zip', 'broken', 'unreadable'):
@@ -833,13 +834,11 @@ def intake(rel, source, user, orig_name=None, details=None):
     return wid
 
 
-def scan_import_folder(user):
-    """Queue the files in LIBRARY/_IMPORT that are not imported yet. Returns (queued, skipped names)."""
+def new_in_folder():
+    """Files in LIBRARY/_IMPORT that are not imported yet: (library-relative paths, names of a type not accepted)."""
     root = config.LIBRARY_ROOT / config.IMPORT_NAME
-    root.mkdir(exist_ok=True)
-    con = db.get()
-    known = {r[0] for r in con.execute('SELECT path FROM files WHERE path LIKE ?', (config.IMPORT_NAME + '/%',))}
-    queued, skipped = 0, []
+    known = {r[0] for r in db.get().execute('SELECT path FROM files WHERE path LIKE ?', (config.IMPORT_NAME + '/%',))}
+    new, skipped = [], []
     for d, dirs, fs in os.walk(root):
         dirs[:] = [x for x in dirs if not x.startswith('.')]
         for name in sorted(fs):
@@ -850,9 +849,45 @@ def scan_import_folder(user):
                 continue
             if os.path.splitext(name)[1].lstrip('.').lower() not in ALLOWED:
                 skipped.append(name); continue
-            intake(rel, 'folder', user); queued += 1
+            new.append(rel)
+    return new, skipped
+
+
+def contribute(src, name, user):
+    """A contributor's finished upload: into LIBRARY/_IMPORT as "<username> - <name>", then queued like the rest.
+    The analysis gets the original name, so the prefix is not taken for an author."""
+    root = config.LIBRARY_ROOT / config.IMPORT_NAME
+    root.mkdir(exist_ok=True)
+    prefix = re.sub(r'[\x00-\x1f/\\:*?"<>|]', '', user).strip(' .') or 'contributor'
+    tmp = root / f'.{os.path.basename(os.path.dirname(src))}.part'      # hidden until whole: it may cross disks
+    try:
+        shutil.move(str(src), str(tmp))
+        with _folder_lock:
+            stem, ext = os.path.splitext(name)
+            # file names are limited to 255 bytes; keep room for the prefix and a repeat number
+            room = 240 - len(f'{prefix} - {ext}'.encode())
+            stem = stem.encode()[:max(room, 20)].decode('utf-8', 'ignore').strip()
+            dst = _unique(root / f'{prefix} - {stem}{ext}')
+            os.rename(tmp, dst)
+            rel = unicodedata.normalize('NFC', str(dst.relative_to(config.LIBRARY_ROOT)))
+            wid = intake(rel, 'folder', user, name, {'contributor': user})
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     kick()
-    return queued, skipped
+    return wid, dst.name
+
+
+def scan_import_folder(user):
+    """Queue the files in LIBRARY/_IMPORT that are not imported yet. Returns (queued, skipped names)."""
+    root = config.LIBRARY_ROOT / config.IMPORT_NAME
+    root.mkdir(exist_ok=True)
+    with _folder_lock:
+        new, skipped = new_in_folder()
+        for rel in new:
+            intake(rel, 'folder', user)
+    kick()
+    return len(new), skipped
 
 
 # ---------------------------------------------------------------- approve, reject, attach

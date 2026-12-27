@@ -231,7 +231,12 @@
         d = await r.json();
         if (!r.ok) { fail(d.error || 'failed'); return next(); }
         bar.value = 100; li.classList.add('ok');
-        st.innerHTML = `uploaded · <a href="/w/${d.work}">record ${d.work}</a> is being analysed`;
+        if (d.submitted) {                                       // a contributor: no record to open yet
+          st.textContent = 'submitted for review';
+          const n = $$('li.ok', list).length;
+          done.textContent = n === 1 ? 'Your file has been submitted for review. It will be in the catalog after approval.'
+            : `Your ${n} files have been submitted for review. They will be in the catalog after approval.`;
+        } else st.innerHTML = `uploaded · <a href="/w/${d.work}">record ${d.work}</a> is being analysed`;
         done.hidden = false;
       } catch (e) { fail('upload failed: ' + e.message); }
       next();

@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 from markupsafe import Markup, escape
 
-from . import auth, cite, config, db, files, importer, palette, search, jobs, tools
+from . import auth, cite, config, db, files, importer, palette, reminder, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
@@ -100,6 +100,7 @@ def startup():
         importer.resume()
     except Exception:
         log.exception('could not resume imports')
+    reminder.start()
     if not db.get().execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]:
         log.warning('No admin account yet. Create one with: docker compose exec libcat python -m app.cli create-admin')
 
@@ -153,6 +154,11 @@ def no_shared(request):
 def is_admin(request):
     u = request.state.user
     return bool(u and u['role'] == 'admin')
+
+
+def is_contributor(request):
+    u = request.state.user
+    return bool(u and u['role'] == 'contributor')
 
 
 def need_admin(request):
@@ -258,7 +264,7 @@ def bust_nav():
 
 def ctx(request, **kw):
     admin = is_admin(request)
-    base = dict(request=request, user=request.state.user, admin=admin, shared=is_shared(request), csrf=(request.state.sess['csrf'] if request.state.sess else ''),
+    base = dict(request=request, user=request.state.user, admin=admin, contributor=is_contributor(request), shared=is_shared(request), csrf=(request.state.sess['csrf'] if request.state.sess else ''),
                 site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION, av=asset_v(),
                 nav=nav_data(admin) if request.state.user else None, params=params_of(request), qs=qs,
                 authors_short=authors_short, display_name=display_name, human_size=human_size, jl=jl,
@@ -960,6 +966,16 @@ def account_post(request: Request, current: str = Form(''), new: str = Form(''),
     auth.end_sessions(u['id'], keep_token=request.cookies.get(auth.COOKIE))
     audit(request, 'password', f"user:{u['id']}", 'changed own password')
     return RedirectResponse('/account?msg=' + quote('Password changed. Other sessions were signed out.'), 303)
+
+
+# ---------------------------------------------------------------- sending files for approval (contributors)
+@app.get('/add', response_class=HTMLResponse)
+def add_files(request: Request):
+    if is_admin(request):
+        return RedirectResponse('/settings/catalog', 303)
+    if not is_contributor(request):
+        raise HTTPException(403, 'Contributors only')
+    return tpl.TemplateResponse(request, 'add.html', ctx(request, max_mb=config.UPLOAD_MAX_MB))
 
 
 # ---------------------------------------------------------------- settings (admin)

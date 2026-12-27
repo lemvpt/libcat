@@ -4,11 +4,7 @@
 <section class="sec divided" id="files">
   <h2>Add files</h2>
   <p>Each file is checked for copies already in the library, read (embedded details, text of the first pages{% if ocr %}, OCR for scans{% endif %}), looked up by DOI or ISBN, and given a record with themes, tags, series and subject area. The records wait under <a href="/settings/imports">Imports</a> until you approve them; only then do the files enter the library.</p>
-  <div class="drop" data-max="{{ max_mb }}">
-    <input type="file" id="up-files" multiple hidden>
-    <p><b>Drop files here</b> or <label for="up-files" class="btn small" tabindex="0" role="button">Browse…</label></p>
-    <p class="faint small">PDF, EPUB, MOBI, DjVu, CBZ/CBR, Office documents, images and audio, up to {{ max_mb }} MB each. Programs and zip archives are refused.</p>
-  </div>
+  {% include '_drop.html' %}
   <ul class="up-list" aria-live="polite"></ul>
   <p class="up-done" hidden><a class="btn small" href="/settings/imports">Review the imports</a></p>
 </section>

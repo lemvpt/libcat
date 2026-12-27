@@ -1,9 +1,9 @@
 """Settings section (administrators): catalog, themes & tags, users, diagnostics, activity."""
 import json, os, platform, re, shutil, sqlite3, subprocess, sys
 from urllib.parse import quote
-from fastapi import Request, Form
+from fastapi import HTTPException, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from . import auth, config, db, files, importer, jobs, search, tools
+from . import auth, config, db, files, importer, jobs, reminder, search, tools
 from .db import jl
 
 
@@ -111,7 +111,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/options', response_class=HTMLResponse)
     def s_options_page(request: Request):
-        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'))
+        return page(request, 'options', sentence=db.setting('cite_sentence_case', '1'), rem=reminder.options(),
+                    days=reminder.DAYS, smtp_ok=reminder.configured(), smtp_host=config.SMTP_HOST)
 
     @app.post('/settings/catalog/job')
     def s_job(request: Request, job: str = Form('')):
@@ -294,6 +295,27 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         audit(request, 'options', 'settings', {'site_title': site_title, 'cite_sentence_case': cite_sentence_case})
         return back('/settings/options', 'Options saved')
 
+    @app.post('/settings/options/reminder')
+    def s_reminder(request: Request, on: str = Form('0'), email: str = Form(''), day: str = Form('0'), time: str = Form(''),
+                   action: str = Form('save')):
+        need_admin(request)
+        try:
+            # the address the administrator is using now goes into the email as the link to Imports
+            url = f"{'https' if config.COOKIE_SECURE else 'http'}://{request.headers.get('host', '')}"
+            reminder.save(on == '1', email, day, time, url)
+        except ValueError as e:
+            return RedirectResponse(f'/settings/options?err=1&msg={quote(f"Not saved: {e}")}#reminder', 303)
+        audit(request, 'options', 'reminder', {'on': on, 'day': day, 'time': time})
+        msg, err = 'Reminder saved', ''
+        if action == 'test':
+            try:
+                msg = f'Saved. Test email sent to {reminder.send_test()}'
+            except Exception as e:
+                msg, err = f'Saved, but the test email was not sent: {e}', '&err=1'
+        elif on == '1' and not reminder.configured():
+            msg = 'Reminder saved. It cannot be sent until the mail server is set in .env'
+        return RedirectResponse(f'/settings/options?msg={quote(msg)}{err}', 303)
+
     # ------------------------------------------------------------ share links
     @app.get('/settings/shares', response_class=HTMLResponse)
     def s_shares(request: Request):
@@ -415,11 +437,11 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         con = db.get()
         users = con.execute('''SELECT u.*, (SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?) sessions
                                FROM users u ORDER BY u.username COLLATE NOCASE''', (auth.now(),)).fetchall()
-        return page(request, 'users', users=users, yearly=auth.yearly_status())
+        return page(request, 'users', users=users, roles=auth.ROLES, yearly=auth.yearly_status())
 
     @app.get('/settings/users/new', response_class=HTMLResponse)
     def s_users_new(request: Request):
-        return page(request, 'users_new', section='users-new')
+        return page(request, 'users_new', section='users-new', roles=auth.ROLES)
 
     @app.get('/settings/users/signins', response_class=HTMLResponse)
     def s_signins(request: Request):
@@ -450,8 +472,10 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             elif action == 'role' and uid:
                 if uid == me['id'] and g('role') != 'admin':
                     raise ValueError('You cannot remove your own admin role')
+                if g('role') not in auth.ROLES:
+                    raise ValueError('unknown role')
                 with db.tx() as c:
-                    c.execute('UPDATE users SET role=? WHERE id=?', (g('role') if g('role') in ('admin', 'reader') else 'reader', uid))
+                    c.execute('UPDATE users SET role=? WHERE id=?', (g('role'), uid))
                 msg = 'Role changed'
             elif action in ('disable', 'enable') and uid:
                 if uid == me['id']:
@@ -691,6 +715,25 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
     import secrets, unicodedata
     page = page_fn
 
+    def need_uploader(request, meta=None):
+        """Administrators and contributors; an upload that has begun belongs to whoever began it."""
+        u = request.state.user
+        if not u or u['role'] not in ('admin', 'contributor'):
+            raise HTTPException(403, 'Administrators and contributors only')
+        if meta and meta['by'] != u['username']:
+            raise HTTPException(403, 'Not your upload')
+        return u
+
+    def staged(request, uid):
+        need_uploader(request)
+        try:
+            d = staging(uid)
+            meta = json.loads((d / 'upload.json').read_text())
+        except (ValueError, OSError):
+            raise HTTPException(404, 'No such upload')
+        need_uploader(request, meta)
+        return d, meta
+
     def staging(uid):
         if not re.fullmatch(r'[a-f0-9]{24}', uid or ''):
             raise ValueError('bad upload id')
@@ -698,7 +741,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
 
     @app.post('/upload/start')
     async def up_start(request: Request):
-        need_admin(request)
+        user = need_uploader(request)
         d = await request.json()
         name = unicodedata.normalize('NFC', os.path.basename(str(d.get('name') or '')).strip())
         name = re.sub(r'[\x00-\x1f/\\:*?"<>|]', '', name)[:180].strip(' .')
@@ -708,7 +751,8 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             return JSONResponse({'error': f'{ext or "this"} files are not accepted'}, 400)
         if size <= 0 or size > config.UPLOAD_MAX_MB * 1024 * 1024:
             return JSONResponse({'error': f'files up to {config.UPLOAD_MAX_MB} MB'}, 400)
-        if shutil.disk_usage(config.STAGING_DIR).free < size + 512 * 1024 * 1024:
+        disks = [config.STAGING_DIR] + ([config.LIBRARY_ROOT] if user['role'] == 'contributor' else [])
+        if any(shutil.disk_usage(x).free < size + 512 * 1024 * 1024 for x in disks):
             return JSONResponse({'error': 'not enough free disk space on the server'}, 507)
         uid = secrets.token_hex(12)
         d = staging(uid); d.mkdir(parents=True)
@@ -718,9 +762,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
 
     @app.post('/upload/{uid}/chunk')
     async def up_chunk(request: Request, uid: str, offset: int = 0):
-        need_admin(request)
-        d = staging(uid)
-        meta = json.loads((d / 'upload.json').read_text())
+        d, meta = staged(request, uid)
         part = d / 'part'
         if part.stat().st_size != offset:
             return JSONResponse({'error': 'out of order', 'have': part.stat().st_size}, 409)
@@ -735,12 +777,17 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
         return JSONResponse({'have': offset + n})
 
     @app.post('/upload/{uid}/finish')
-    async def up_finish(request: Request, uid: str):
-        need_admin(request)
-        d = staging(uid)
-        meta = json.loads((d / 'upload.json').read_text())
+    def up_finish(request: Request, uid: str):
+        d, meta = staged(request, uid)
         if (d / 'part').stat().st_size != meta['size']:
             return JSONResponse({'error': 'the upload is incomplete'}, 400)
+        user = request.state.user
+        if user['role'] == 'contributor':
+            wid, stored = importer.contribute(d / 'part', meta['name'], user['username'])
+            shutil.rmtree(d, ignore_errors=True)
+            audit(request, 'contribute', f'work:{wid}', stored)
+            bust_nav()
+            return JSONResponse({'submitted': True})
         os.rename(d / 'part', d / meta['name'])
         (d / 'upload.json').unlink()
         wid = importer.intake(f"{files.STAGE}{uid}/{meta['name']}", 'upload', request.state.user['username'], meta['name'])
@@ -750,10 +797,8 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
 
     @app.post('/upload/{uid}/cancel')
     async def up_cancel(request: Request, uid: str):
-        need_admin(request)
-        d = staging(uid)
-        if (d / 'upload.json').exists():
-            shutil.rmtree(d, ignore_errors=True)
+        d, _ = staged(request, uid)
+        shutil.rmtree(d, ignore_errors=True)
         return JSONResponse({'ok': True})
 
     def import_rows():
