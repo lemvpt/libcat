@@ -79,12 +79,14 @@ def send(to, subject, text):
     m['Auto-Submitted'] = 'auto-generated'
     m.set_content(text)
     tls = ssl.create_default_context()
-    if config.SMTP_SECURITY == 'ssl':
+    # port 465 is encrypted from the start; STARTTLS is only for connections that begin in the clear
+    implicit = config.SMTP_SECURITY == 'ssl' or (config.SMTP_PORT == 465 and config.SMTP_SECURITY != 'none')
+    if implicit:
         server = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=20, context=tls)
     else:
         server = smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=20)
     with server as s:
-        if config.SMTP_SECURITY != 'none':        # any other value still encrypts
+        if not implicit and config.SMTP_SECURITY != 'none':        # any other value still encrypts
             s.starttls(context=tls)
         if config.SMTP_USER:
             s.login(config.SMTP_USER, config.SMTP_PASSWORD)

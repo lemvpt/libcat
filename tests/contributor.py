@@ -140,6 +140,25 @@ check('reminder saved', 'err=1' not in opt()[2])
 o = reminder.options()
 check('options kept', (o['on'], o['email'], o['day'], o['time']) == (True, 'someone@example.com', 2, '08:30'), o)
 
+# encryption: which connection is made, and STARTTLS only on one that begins in the clear
+from app import config
+class Fake:
+    def __init__(self, kind): self.kind = kind
+    def __call__(self, *a, **k): calls.append(self.kind); return self
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def starttls(self, **k): calls.append('starttls')
+    def login(self, *a): calls.append('login')
+    def send_message(self, m): calls.append('send')
+kept = reminder.smtplib, config.SMTP_SECURITY, config.SMTP_PORT, config.SMTP_USER, config.SMTP_HOST, config.SMTP_FROM
+reminder.smtplib = type('S', (), {'SMTP': Fake('plain'), 'SMTP_SSL': Fake('ssl')})
+config.SMTP_USER, config.SMTP_HOST, config.SMTP_FROM = 'u', 'h', 'a@example.com'
+for sec, port, want in (('ssl', 465, ['ssl']), ('tls', 465, ['ssl']), ('starttls', 587, ['plain', 'starttls']), ('tls', 587, ['plain', 'starttls']), ('none', 25, ['plain'])):
+    calls = []; config.SMTP_SECURITY, config.SMTP_PORT = sec, port
+    reminder.send('b@example.com', 's', 't')
+    check(f'mail: {sec} on {port}', calls == want + ['login', 'send'], calls)
+reminder.smtplib, config.SMTP_SECURITY, config.SMTP_PORT, config.SMTP_USER, config.SMTP_HOST, config.SMTP_FROM = kept
+
 # the schedule (mail stubbed)
 sent = []
 reminder.send = lambda to, subject, text: sent.append((to, subject, text))

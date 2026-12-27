@@ -146,8 +146,8 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .balloon{--b:color-mix(in srgb,var(--accent) 12%,var(--bg));position:relative;width:fit-content;max-width:min(64ch,100%);margin:0 0 calc(var(--s3) + 8px);padding:10px 16px;
   border-radius:12px;background:var(--b);color:var(--fg);font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .balloon::after{content:"";position:absolute;left:20px;top:calc(100% - 1px);width:16px;height:10px;background:var(--b);clip-path:polygon(0 0,100% 0,0 100%)}
-.balloon.err{--b:color-mix(in srgb,var(--danger) 20%,var(--bg))}
-.balloon.err::before{content:"!";margin-right:8px;font-weight:800;color:var(--danger)}   /* told apart from a red or orange highlight */
+.balloon.err{--b:color-mix(in srgb,var(--danger) 20%,var(--bg));padding-left:32px}
+.balloon.err::before{content:"!";position:absolute;left:18px;font-weight:800;color:var(--danger)}   /* told apart from a red or orange highlight; stands beside the text, so every line starts level */
 .balloon[hidden]{display:none}
 .mode{flex-wrap:wrap}.mode .seg{flex:none}
 .mode .balloon{margin-bottom:10px}
@@ -648,5 +648,6 @@ code.big{white-space:nowrap}
   .rec .mode{margin-top:calc(-1 * var(--s2));flex-wrap:nowrap}
   .rec .mode .seg{height:32px;align-items:center}
   .rec .mode .balloon{margin:0;padding:5px 14px;font-size:14px}   /* one line fits the row; a longer message pushes the page down */
+  .rec .mode .balloon.err{padding-left:32px}
 }
 @media (max-width:1100px){.rec-side:has(.cover:not(.none)) ~ .rec-head h1{margin-top:0}}      /* below the cover, not level with the search field */
