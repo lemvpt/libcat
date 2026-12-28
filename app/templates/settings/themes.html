@@ -7,7 +7,7 @@
   {% set new = request.query_params.get('new') %}
   <div class="ctl-row">
     <a class="btn small" href="/settings/themes?new=1" role="button" data-toggle="#new-theme" aria-controls="new-theme" aria-expanded="{{ 'true' if new else 'false' }}">+ New theme</a>
-    <a class="btn small ghost" href="/?notheme=1">Records without a theme ({{ unthemed }})</a>
+    <a class="btn small ghost" href="/all?notheme=1">Records without a theme ({{ unthemed }})</a>
   </div>
   <div id="new-theme" {% if not new %}hidden{% endif %}>
     <form class="form box" method="post" action="/settings/themes">
@@ -37,7 +37,7 @@
         </form>
       </td></tr>
       {% else %}
-      <tr id="t-{{ t.id }}"><td><a href="/?theme={{ t.id }}">{{ t.label }}</a></td><td class="faint" style="white-space:nowrap">{{ 'genre' if t.form == 'fiction' else t.form }}</td><td class="num">{{ t.n }}</td>
+      <tr id="t-{{ t.id }}"><td><a href="/all?theme={{ t.id }}">{{ t.label }}</a></td><td class="faint" style="white-space:nowrap">{{ 'genre' if t.form == 'fiction' else t.form }}</td><td class="num">{{ t.n }}</td>
         <td class="faint" style="font-size:13px">{{ jl(t.keywords)[:8]|join(', ') }}{% if jl(t.keywords)|length > 8 %} … +{{ jl(t.keywords)|length - 8 }}{% endif %}</td>
         <td class="act"><a class="icon-btn edit-ico" href="/settings/themes?edit={{ t.id }}#t-{{ t.id }}" aria-label="Edit {{ t.label }}" title="Edit">{{ pencil }}</a></td></tr>
       {% endif %}

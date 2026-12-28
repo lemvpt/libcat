@@ -205,6 +205,32 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .thumb.cover.none .ph b,.thumb.cover.none .ph span{display:none}
 .thumb.cover.none .ph i{font-size:16px}
 
+/* ---------- dashboard ---------- */
+.dash{container-type:inline-size;margin-bottom:var(--s8)}
+.dash:last-child{margin-bottom:0}
+.dash-h{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s2);margin-bottom:var(--s2)}
+.dash-h h2{font-size:20px;font-weight:600}
+.dash-h .linkish{font-size:14px;white-space:nowrap}
+.dash .dash-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.dash-grid > li{display:flex;flex-direction:column;min-width:0}
+.dash-grid .rd-go{margin-top:auto}
+.dash-grid .rd-go .prog{flex:1;width:auto}
+.dash .stats{grid-template-columns:repeat(6,minmax(0,1fr))}
+.dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}
+.stats .zero .n{color:var(--faint)}
+.stats.mini a{padding:12px var(--s2) 12px 0}
+.stats.mini .n{font-size:22px;font-weight:400;color:var(--fg)}
+.stats.mini .zero .n{color:var(--faint)}
+@container (max-width:760px){
+  .dash .dash-grid,.dash .stats,.dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dash .todo > :nth-child(5):last-child{grid-column:span 2}      /* five figures: the rule still reaches the edge */
+}
+@container (max-width:420px){
+  .dash .dash-grid{gap:var(--s3) 12px}
+  .dash-grid .card b{font-size:14px}
+  .dash .stats,.dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
 /* ---------- pager ---------- */
 .pager{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--s2);border-top:1px solid var(--rule);padding-top:var(--s2);margin-top:var(--s6)}
 .pager .nums{display:flex;flex-wrap:wrap;justify-content:center;gap:2px}

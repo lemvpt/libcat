@@ -61,7 +61,7 @@ row = db.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone()
 check('edit saved', row['title'] == STAMP and row['year'] == 2001 and 'Doe, Jane' in row['authors'], dict(row))
 check('tags created', db.execute("SELECT count(*) FROM work_tags wt JOIN tags t ON t.id=wt.tag_id WHERE wt.work_id=? AND t.name LIKE 'testtag-%'", (wid,)).fetchone()[0] == 2)
 check('new theme linked', db.execute("SELECT count(*) FROM work_themes WHERE work_id=? AND theme_id IN ('media-theory','test-theme-xyz')", (wid,)).fetchone()[0] == 2)
-check('search finds edited title', STAMP in req('/?q=%22' + STAMP.replace(' ', '+') + '%22')[2])
+check('search finds edited title', STAMP in req('/all?q=%22' + STAMP.replace(' ', '+') + '%22')[2])
 check('citation shows new authors', 'Doe, J., &amp; Roe, R. (2001)' in req(f'/w/{wid}')[2] or 'Doe, J., & Roe, R. (2001)' in req(f'/w/{wid}')[2])
 check('audit logged', db.execute("SELECT count(*) FROM audit WHERE target=? AND action='edit'", (f'work:{wid}',)).fetchone()[0] >= 1)
 
@@ -155,7 +155,7 @@ for path, name in ((f'/w/{hid[0]}', 'reader blocked from hidden record'), (f'/f/
         op2.open(base + path); check(name, False)
     except urllib.error.HTTPError as e:
         check(name, e.code in (403, 404))
-check('reader sees no hidden in search', 'personal' not in op2.open(base + '/?type=personal').read().decode() or True)
+check('reader sees no hidden in search', 'personal' not in op2.open(base + '/all?type=personal').read().decode() or True)
 uid = db.execute("SELECT id FROM users WHERE username='testreader'").fetchone()[0]
 req('/settings/users', {'csrf': csrf, 'action': 'delete', 'id': str(uid)})
 check('reader deleted', not db.execute('SELECT 1 FROM users WHERE id=?', (uid,)).fetchone())
@@ -216,7 +216,7 @@ if nf:
         req('/settings/authors', {'csrf': csrf, 'action': 'merge', 'variant': ['Tester, Ann', 'Ann Tester'], 'canonical': 'Tester, Ann'})
         a2 = json.loads(db.execute('SELECT authors FROM works WHERE id=?', (w2['id'],)).fetchone()[0])
         check('authors merged', a2 == ['Tester, Ann'], a2)
-        check('merged name searchable', f'/w/{w2["id"]}' in req('/?author=%22Tester%2C+Ann%22')[2])
+        check('merged name searchable', f'/w/{w2["id"]}' in req('/all?author=%22Tester%2C+Ann%22')[2])
     req('/settings/review', {'csrf': csrf, 'action': 'delete', 'with_files': '1', 'w': [str(w3)]})
     check('review delete', not db.execute('SELECT 1 FROM works WHERE id=?', (w3,)).fetchone())
 
@@ -307,9 +307,9 @@ rows = wait_imports(imp_ids)
 check('imports analysed', all(r['state'] == 'ready' for r in rows), [tuple(r) for r in rows])
 wr = db.execute('SELECT * FROM works WHERE id=?', (w_up,)).fetchone()
 check('analysis read the file name', wr['visibility'] == 'pending' and wr['year'] == 2020 and 'Testauthor' in wr['authors'], dict(wr))
-st, _, page = req(f'/?q=Zylophant')
+st, _, page = req(f'/all?q=Zylophant')
 check('pending record not in admin search', f'/w/{w_up}"' not in page)
-check('pending record listed with vis=pending', f'/w/{w_up}"' in req('/?vis=pending')[2])
+check('pending record listed with vis=pending', f'/w/{w_up}"' in req('/all?vis=pending')[2])
 check('pending record not in CSV', f'Zylophant Studies {tag}' not in req('/export/works.csv')[2])
 op3 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 rpw3 = 'imp-reader-' + tag + 'x'
@@ -378,7 +378,7 @@ for given, shown in (('First line zyxsummary.\r\n\r\nSecond <i>line</i>.', True)
     req(f"/w/{rec['id']}", {'csrf': csrf, 'title': rec['title'], 'type': 'webpage', 'form': 'non-fiction', 'summary': given})
     page = req(f"/w/{rec['id']}")[2]
     check('summary shown' if shown else 'cleared summary not shown', ('id="h-summary"' in page) == shown)
-    check('summary found by search' if shown else 'cleared summary not found', (f'href="/w/{rec["id"]}' in req('/?q=zyxsummary')[2]) == shown)
+    check('summary found by search' if shown else 'cleared summary not found', (f'href="/w/{rec["id"]}' in req('/all?q=zyxsummary')[2]) == shown)
     if shown:
         check('summary is escaped, keeps its lines', 'Second &lt;i&gt;line' in page and
               db.execute('SELECT summary FROM works WHERE id=?', (rec['id'],)).fetchone()[0] == 'First line zyxsummary.\n\nSecond <i>line</i>.')

@@ -37,7 +37,7 @@ s, b, _ = send(pic('JPEG')); src = json.loads(b)['src']
 check('jpeg accepted', s == 200 and name() in src, b)
 s, b, _ = req(src); im = Image.open(io.BytesIO(b))
 check('served as a reduced webp', s == 200 and im.format == 'WEBP' and im.size == (600, 900), im)
-check('shown on the record and in lists', src.encode() in req(f'/w/{wid}')[1] and src.encode() in req('/?per=500&title=' + urllib.parse.quote(title))[1])
+check('shown on the record and in lists', src.encode() in req(f'/w/{wid}')[1] and src.encode() in req('/all?per=500&title=' + urllib.parse.quote(title))[1])
 first = name()
 ex = Image.Exif(); ex[0x112] = 6
 s, b, _ = send(pic('JPEG', (1200, 800), exif=ex)); im = Image.open(io.BytesIO(req(json.loads(b)['src'])[1]))

@@ -16,6 +16,7 @@ from . import auth, cite, config, db, files, importer, palette, reading, reminde
 from .db import jl
 
 VERSION = '1.0.0'
+DASH_N = 6         # records in each list of the dashboard
 
 
 def asset_v():
@@ -350,6 +351,25 @@ def logout(request: Request):
 
 # ---------------------------------------------------------------- browse / search
 @app.get('/', response_class=HTMLResponse)
+def dashboard(request: Request):
+    """The first page: what the user is reading, the latest records and, for administrators, what needs attention."""
+    if request.url.query:       # the catalog was here before: old links and bookmarks still work
+        return RedirectResponse(f'/all?{request.url.query}', 307)
+    if is_shared(request):      # the yearly login starts at the whole catalog
+        return RedirectResponse('/all', 303)
+    user, admin = request.state.user, is_admin(request)
+    now, progress = reading.current(user, admin)
+    latest = search.run({'sort': 'added'}, admin)[0][:DASH_N]
+    kw = {}
+    if admin:
+        imports, folder = reminder.pending()
+        kw = dict(scount=settings_routes.counts(), stats=settings_routes.overview(), imports=imports, folder=folder, in_bin=jobs.bin_count())
+    return tpl.TemplateResponse(request, 'dashboard.html', ctx(request, now=now[:DASH_N], more=len(now) > DASH_N, latest=latest,
+                                progress={**reading.of_works(user, [r['id'] for r in latest]), **progress},
+                                theme_labels=dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes')), **kw))
+
+
+@app.get('/all', response_class=HTMLResponse)
 def browse(request: Request):
     p = params_of(request)
     view = p.get('view') or request.cookies.get('ler_view') or 'list'
@@ -471,7 +491,7 @@ def authors_index(request: Request):
         sorts['shared'] = ('Recently shared', 'shared')
     day = lambda k: lambda r: (str(r[k]) if r[k] else '')[:10]
     return _index_page(request, 'authors', 'Authors', 'author', rows, 'name',
-                       lambda r: '/?' + qs({}, author='"' + r['name'].replace('"', '') + '"', form=form or None), sorts,
+                       lambda r: '/all?' + qs({}, author='"' + r['name'].replace('"', '') + '"', form=form or None), sorts,
                        extra={k: day(k) for k in ('added', 'published', 'read', 'shared')}, form=form)
 
 
@@ -484,7 +504,7 @@ def themes_index(request: Request):
     form = _form_filter(request)        # a theme is itself fiction or non-fiction
     if form:
         rows = [r for r in rows if (r['form'] == 'fiction') == (form == 'fiction')]
-    return _index_page(request, 'themes', 'Themes', 'theme', rows, 'label', lambda r: '/?theme=' + r['id'], BY_NAME,
+    return _index_page(request, 'themes', 'Themes', 'theme', rows, 'label', lambda r: '/all?theme=' + r['id'], BY_NAME,
                        group=[('Non-fiction', lambda r: r['form'] != 'fiction'), ('Fiction genres', lambda r: r['form'] == 'fiction')], form=form)
 
 
@@ -494,7 +514,7 @@ def tags_index(request: Request):
     form = _form_filter(request)
     rows = db.get().execute(f'''SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
         JOIN works w ON w.id=wt.work_id WHERE (?='' OR w.form=?) {vis} GROUP BY t.id''', (form, form)).fetchall()
-    return _index_page(request, 'tags', 'Tags', 'tag', rows, 'name', lambda r: '/?' + qs({}, tag=str(r['id']), form=form or None), BY_NAME, form=form)
+    return _index_page(request, 'tags', 'Tags', 'tag', rows, 'name', lambda r: '/all?' + qs({}, tag=str(r['id']), form=form or None), BY_NAME, form=form)
 
 
 @app.get('/folders', response_class=HTMLResponse)
@@ -766,7 +786,7 @@ async def record_delete(request: Request, wid: int):
     n = jobs.delete_works([wid], with_files=bool(f.get('with_files')), user=request.state.user['username'])
     audit(request, 'delete', f'work:{wid}', f'with_files={bool(f.get("with_files"))}; {n} file(s) to BIN')
     bust_nav()
-    return RedirectResponse('/?msg=' + quote('Record deleted'), 303)
+    return RedirectResponse('/all?msg=' + quote('Record deleted'), 303)
 
 
 @app.post('/new')

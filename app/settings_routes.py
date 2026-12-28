@@ -16,18 +16,30 @@ def back(url, msg, err=False):
     return RedirectResponse(f"{url}{'&' if '?' in url else '?'}msg={quote(msg)}{'&err=1' if err else ''}", 303)
 
 
-def register(app, tpl, ctx, need_admin, audit, bust_nav):
+def counts():
+    """What waits for an administrator."""
+    con = db.get()
+    return dict(
+        review=con.execute("SELECT count(*) FROM works WHERE needs_review=1 AND visibility<>'pending'").fetchone()[0],
+        imports=con.execute('SELECT count(*) FROM imports').fetchone()[0],
+        unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
+        missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
+        authors=len(tools.author_groups(con)),
+        shares=con.execute('SELECT count(*) FROM shares WHERE revoked=0 AND expires_at>?', (auth.now(),)).fetchone()[0],
+        errors=con.execute("SELECT count(*) FROM app_log WHERE level IN ('ERROR','CRITICAL') AND at > datetime('now','-7 days')").fetchone()[0])
 
-    def counts():
-        con = db.get()
-        return dict(
-            review=con.execute("SELECT count(*) FROM works WHERE needs_review=1 AND visibility<>'pending'").fetchone()[0],
-            imports=con.execute('SELECT count(*) FROM imports').fetchone()[0],
-            unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
-            missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
-            authors=len(tools.author_groups(con)),
-            shares=con.execute('SELECT count(*) FROM shares WHERE revoked=0 AND expires_at>?', (auth.now(),)).fetchone()[0],
-            errors=con.execute("SELECT count(*) FROM app_log WHERE level IN ('ERROR','CRITICAL') AND at > datetime('now','-7 days')").fetchone()[0])
+
+def overview():
+    """The totals on the settings overview."""
+    con = db.get()
+    return dict(
+        works=con.execute("SELECT count(*) FROM works WHERE visibility<>'pending'").fetchone()[0],
+        hidden=con.execute("SELECT count(*) FROM works WHERE visibility='hidden'").fetchone()[0],
+        files=con.execute('SELECT count(*) FROM files').fetchone()[0],
+        users=con.execute('SELECT count(*) FROM users').fetchone()[0])
+
+
+def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     def menu(c):
         """The settings navigation: (group label, [(section, label, href, count)])."""
@@ -65,13 +77,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     # ------------------------------------------------------------ overview
     @app.get('/settings', response_class=HTMLResponse)
     def s_index(request: Request):
-        con = db.get()
-        stats = dict(
-            works=con.execute("SELECT count(*) FROM works WHERE visibility<>'pending'").fetchone()[0],
-            hidden=con.execute("SELECT count(*) FROM works WHERE visibility='hidden'").fetchone()[0],
-            files=con.execute('SELECT count(*) FROM files').fetchone()[0],
-            users=con.execute('SELECT count(*) FROM users').fetchone()[0])
-        return page(request, 'index', stats=stats)
+        return page(request, 'index', stats=overview())
 
     # ------------------------------------------------------------ catalog
     @app.get('/settings/catalog', response_class=HTMLResponse)
@@ -262,11 +268,11 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         f = await request.form()
         ids = [search.to_int(x) for x in (f.get('ids') or '').split(',') if search.to_int(x)]
         if (f.get('confirm') or '').strip().upper() != 'DELETE':
-            return back('/settings/review' if f.get('from') == 'review' else '/', 'Bulk delete cancelled: type DELETE to confirm', err=True)
+            return back('/settings/review' if f.get('from') == 'review' else '/all', 'Bulk delete cancelled: type DELETE to confirm', err=True)
         moved = jobs.delete_works(ids, with_files=bool(f.get('with_files')), user=request.state.user['username'])
         audit(request, 'bulk-delete', 'works', {'ids': ids[:500], 'count': len(ids), 'files_to_bin': moved})
         bust_nav()
-        return back('/', f'{len(ids)} records deleted, {moved} files moved to the BIN')
+        return back('/all', f'{len(ids)} records deleted, {moved} files moved to the BIN')
 
     @app.get('/settings/bin/{group}', response_class=HTMLResponse)
     def s_bin_group(request: Request, group: str):

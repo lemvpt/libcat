@@ -2,7 +2,7 @@
 {% block heading %}Export or delete records{% endblock %}
 {% block body %}
 <section class="sec">
-  <p><b>{{ ids|length }}</b> records match <a href="/?{{ query }}">these filters</a>, with {{ nfiles }} attached files.{% if ids|length > 200 %} The first 200 are listed.{% endif %}</p>
+  <p><b>{{ ids|length }}</b> records match <a href="/all?{{ query }}">these filters</a>, with {{ nfiles }} attached files.{% if ids|length > 200 %} The first 200 are listed.{% endif %}</p>
   {% if ids %}
   <span class="inline"><a class="btn small ghost" href="/export/results.csv?{{ query }}">Export these {{ ids|length }} records as CSV</a></span>
   <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Title</th><th>Year</th><th>Type</th></tr></thead>

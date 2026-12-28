@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard · {{ site }}{% endblock %}
+{% block content %}
+<header class="head"><h1>Dashboard</h1></header>
+
+{% if now %}
+<section class="dash">
+  <div class="dash-h"><h2>Now reading</h2>{% if more %}<a class="linkish" href="/reading">See all {{ reading_n }}</a>{% endif %}</div>
+  <ol class="grid dash-grid">
+    {% for w in now %}{% set pr = progress[w.id] %}
+    <li>{% with reading=True %}{% include '_card.html' %}{% endwith %}
+      <a class="rd-go" href="/read/{{ pr.file_id }}" target="_blank" rel="noopener" title="Continue reading" aria-label="Continue reading {{ w.title }}, {{ pr.pct }}% read">{% with num=True %}{% include '_progress.html' %}{% endwith %}</a></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<section class="dash">
+  <div class="dash-h"><h2>Recently added</h2>{% if latest %}<a class="linkish" href="/all?sort=added">See all</a>{% endif %}</div>
+  {% if latest %}
+  <ol class="rows">
+    {% for w in latest %}
+    <li><a class="row" href="/w/{{ w.id }}">
+      {% include '_row.html' %}
+    </a></li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="balloon">Nothing in the library yet.</p>{% endif %}
+</section>
+
+{% if admin %}
+{% macro stat(href, n, label) %}<a href="{{ href }}"{% if not n %} class="zero"{% endif %}><span class="n num">{{ '{:,}'.format(n) }}</span><span>{{ label }}</span></a>{% endmacro %}
+<section class="dash">
+  <div class="dash-h"><h2>To do</h2></div>
+  <div class="stats todo">
+    {{ stat('/settings/catalog#folder', folder, 'To process in import folder') }}
+    {% if imports %}{{ stat('/settings/imports', imports, 'Imports to approve') }}{% endif %}
+    {{ stat('/settings/review', scount.review, 'In review queue') }}
+    {{ stat('/settings/missing', scount.missing, 'Missing files') }}
+    {{ stat('/settings/unlinked', scount.unlinked, 'Unlinked files') }}
+    {{ stat('/settings/bin', in_bin, 'Files in BIN') }}
+  </div>
+</section>
+
+<section class="dash">
+  <div class="dash-h"><h2>Overview</h2></div>
+  <div class="stats mini">
+    {{ stat('/all', stats.works, 'Records') }}
+    {{ stat('/all?vis=hidden', stats.hidden, 'Hidden records') }}
+    {{ stat('/folders', stats.files, 'Files') }}
+    {{ stat('/settings/authors', scount.authors, 'Author names to check') }}
+    {{ stat('/settings/users', stats.users, 'Users') }}
+    {{ stat('/settings/log?level=ERROR', scount.errors, 'Errors, last 7 days') }}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

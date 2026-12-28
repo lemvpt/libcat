@@ -1,0 +1,11 @@
+{# one record in a gallery: needs w, progress; reading: the page shows the progress itself #}
+<a class="card" href="/w/{{ w.id }}">
+  {% with cls='' %}{% include '_cover.html' %}{% endwith %}
+  <b>{{ w.title }}</b>
+  <span class="meta">
+    <span>{{ authors_short(w) or '—' }}</span>
+    <span>{{ w.year or 'n.d.' }}{% if w.series_name %} · {{ w.series_name }}{% if w.series_index %} #{{ w.series_index|string|trim('#') }}{% endif %}{% endif %}</span>
+    <span class="pill">{{ w.primary_filetype or 'no file' }}{% if w.visibility == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</span>
+  </span>
+  {% if not reading %}{% with pr=progress.get(w.id), num=False %}{% include '_progress.html' %}{% endwith %}{% endif %}
+</a>

@@ -67,7 +67,7 @@ check('in the Reading list with 43%', f'href="/w/{wid}"' in page and '43%' in pa
 check("not in the admin's list", f'class="row" href="/w/{wid}"' not in admin.get('/reading')[1])
 check('bar on the record', 'rec-prog' in rd.get(f'/w/{wid}')[1] and 'rec-prog' not in admin.get(f'/w/{wid}')[1])
 title = one('SELECT title FROM works WHERE id=?', wid)[0]
-lst = '/?' + urllib.parse.urlencode({'title': title})
+lst = '/all?' + urllib.parse.urlencode({'title': title})
 check('bar in listings', 'class="prog"' in rd.get(lst)[1])
 c, page, url = rd.post(f'/progress/{main}/done', done='1')
 check('mark as read leaves the list, with undo', url.endswith(f'marked={main}') and 'Undo' in page and f'class="row" href="/w/{wid}"' not in page)
@@ -109,7 +109,7 @@ if y and ypw:
     check('yearly login: nothing stored', save(sh, main, '5:0', .3) == 403 and prog(y['id'], main) is None and 'data-track' not in sh.get(f'/read/{main}')[1])
 
 # notes filter
-n = lambda c: int(re.search(r'count num">([\d,]+)', c.get('/?hasnotes=1')[1]).group(1).replace(',', ''))
+n = lambda c: int(re.search(r'count num">([\d,]+)', c.get('/all?hasnotes=1')[1]).group(1).replace(',', ''))
 check('has notes', n(admin) == one("SELECT count(*) FROM works WHERE visibility<>'pending' AND trim(coalesce(notes,''))<>''")[0])
 check('readers cannot filter by notes', n(rd) == one("SELECT count(*) FROM works WHERE visibility='public'")[0])
 

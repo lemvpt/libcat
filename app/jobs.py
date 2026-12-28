@@ -381,6 +381,11 @@ def bin_summary():
     return dict(exists=True, files=total_n, size=total_s, groups=groups)
 
 
+def bin_count():
+    """How many files are in the BIN (without reading their sizes)."""
+    return sum(x != '.DS_Store' for _, _, fs in os.walk(files.bin_dir()) for x in fs)
+
+
 def bin_list(group, limit=500):
     base = files.bin_dir() / group
     out = []

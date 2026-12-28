@@ -23,8 +23,8 @@
   {% if p.vis %}{% set _ = chips.append((p.vis|capitalize, qs(p, vis=None))) %}{% endif %}
   {% if chips %}
   <div class="filters">
-    {% for lab, q in chips %}<a class="chip" href="/?{{ q }}" title="Remove filter">{{ lab }}</a>{% endfor %}
-    {% if chips|length > 1 %}<a class="linkish" href="/" style="font-size:13px;align-self:center">Clear all</a>{% endif %}
+    {% for lab, q in chips %}<a class="chip" href="/all?{{ q }}" title="Remove filter">{{ lab }}</a>{% endfor %}
+    {% if chips|length > 1 %}<a class="linkish" href="/all" style="font-size:13px;align-self:center">Clear all</a>{% endif %}
   </div>
   {% endif %}
 </header>
@@ -34,7 +34,7 @@
 
 {% if rows %}
 <div class="toolbar">
-  <form method="get" action="/" class="inline">
+  <form method="get" action="/all" class="inline">
     {% for k, v in p.items() %}{% if k not in ('sort', 'dir', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}
     <label for="sort" class="faint">Sort</label>
     {% set cur = p.sort or ('relevance' if p.q or p.title or p.author else 'title') %}
@@ -55,28 +55,19 @@
   {% if admin and chips %}<a class="linkish" href="/settings/catalog/bulk?{{ qs(p) }}">Export or delete…</a>{% endif %}
   <span class="count num">{{ '{:,}'.format(total) }} {{ 'record' if total == 1 else 'records' }}</span>
   {% if view == 'gallery' %}
-  <a class="icon-btn view-btn" href="/?{{ qs(p, view='list', page=p.page) }}" aria-label="Show as list" title="Show as list"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></a>
+  <a class="icon-btn view-btn" href="/all?{{ qs(p, view='list', page=p.page) }}" aria-label="Show as list" title="Show as list"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></a>
   {% else %}
-  <a class="icon-btn view-btn" href="/?{{ qs(p, view='gallery', page=p.page) }}" aria-label="Show as gallery" title="Show as gallery"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/></svg></a>
+  <a class="icon-btn view-btn" href="/all?{{ qs(p, view='gallery', page=p.page) }}" aria-label="Show as gallery" title="Show as gallery"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/></svg></a>
   {% endif %}
 </div>
 {% endif %}
 
 {% if not rows %}
-  <p class="balloon">Nothing found. {% if chips %}<a href="/">Clear the filters</a> or try the <a href="/search">advanced search</a>.{% endif %}</p>
+  <p class="balloon">Nothing found. {% if chips %}<a href="/all">Clear the filters</a> or try the <a href="/search">advanced search</a>.{% endif %}</p>
 {% elif view == 'gallery' %}
   <ol class="grid">
     {% for w in rows %}
-    <li><a class="card" href="/w/{{ w.id }}">
-      {% with cls='' %}{% include '_cover.html' %}{% endwith %}
-      <b>{{ w.title }}</b>
-      <span class="meta">
-        <span>{{ authors_short(w) or '—' }}</span>
-        <span>{{ w.year or 'n.d.' }}{% if w.series_name %} · {{ w.series_name }}{% if w.series_index %} #{{ w.series_index|string|trim('#') }}{% endif %}{% endif %}</span>
-        <span class="pill">{{ w.primary_filetype or 'no file' }}{% if w.visibility == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</span>
-      </span>
-      {% with pr=progress.get(w.id), num=False %}{% include '_progress.html' %}{% endwith %}
-    </a></li>
+    <li>{% include '_card.html' %}</li>
     {% endfor %}
   </ol>
 {% else %}
@@ -91,14 +82,14 @@
 
 {% if pages > 1 %}
 <nav class="pager" aria-label="Pages">
-  {% if page > 1 %}<a class="step" href="/?{{ qs(p, page=page - 1) }}">← Previous</a>{% else %}<span></span>{% endif %}
+  {% if page > 1 %}<a class="step" href="/all?{{ qs(p, page=page - 1) }}">← Previous</a>{% else %}<span></span>{% endif %}
   <span class="nums">
     {% set lo = [1, page - 3]|max %}{% set hi = [pages, page + 3]|min %}
-    {% if lo > 1 %}<a href="/?{{ qs(p, page=1) }}">1</a>{% if lo > 2 %}<span class="gap">…</span>{% endif %}{% endif %}
-    {% for n in range(lo, hi + 1) %}<a href="/?{{ qs(p, page=n) }}" {% if n == page %}aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}
-    {% if hi < pages %}{% if hi < pages - 1 %}<span class="gap">…</span>{% endif %}<a href="/?{{ qs(p, page=pages) }}">{{ pages }}</a>{% endif %}
+    {% if lo > 1 %}<a href="/all?{{ qs(p, page=1) }}">1</a>{% if lo > 2 %}<span class="gap">…</span>{% endif %}{% endif %}
+    {% for n in range(lo, hi + 1) %}<a href="/all?{{ qs(p, page=n) }}" {% if n == page %}aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}
+    {% if hi < pages %}{% if hi < pages - 1 %}<span class="gap">…</span>{% endif %}<a href="/all?{{ qs(p, page=pages) }}">{{ pages }}</a>{% endif %}
   </span>
-  {% if page < pages %}<a class="step next" href="/?{{ qs(p, page=page + 1) }}">Next →</a>{% else %}<span></span>{% endif %}
+  {% if page < pages %}<a class="step next" href="/all?{{ qs(p, page=page + 1) }}">Next →</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

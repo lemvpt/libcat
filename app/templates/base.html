@@ -23,7 +23,7 @@
     {% set path = request.url.path %}
     {% block sidenav %}{% set path = request.url.path %}{% set p = params %}
     <div>
-      <form class="nav-search" role="search" action="/" method="get">
+      <form class="nav-search" role="search" action="/all" method="get">
         <label class="sr-only" for="nav-q">Search the library</label>
         <input id="nav-q" name="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" value="{{ p.q or '' }}">
         <button class="icon-btn" type="submit" aria-label="Search" title="Search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></button>
@@ -34,27 +34,28 @@
     <nav aria-label="Browse">
       <ul class="nav-list">
         {% set c = nav.counts %}
-        <li><a href="/" {% if path == '/' and not request.url.query %}aria-current="page"{% endif %}><span>Everything</span><span class="n">{{ '{:,}'.format(nav.total) }}</span></a></li>
-        <li><a href="/?form=non-fiction" {% if path == '/' and p.form == 'non-fiction' %}aria-current="page"{% endif %}><span>Non-fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('non-fiction', 0)) }}</span></a></li>
-        <li><a href="/?form=fiction" {% if path == '/' and p.form == 'fiction' %}aria-current="page"{% endif %}><span>Fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('fiction', 0)) }}</span></a></li>
+        {% if not shared %}<li><a href="/" {% if path == '/' %}aria-current="page"{% endif %}><span>Dashboard</span></a></li>{% endif %}
+        <li><a href="/all" {% if path == '/all' and not request.url.query %}aria-current="page"{% endif %}><span>Everything</span><span class="n">{{ '{:,}'.format(nav.total) }}</span></a></li>
+        <li><a href="/all?form=non-fiction" {% if path == '/all' and p.form == 'non-fiction' %}aria-current="page"{% endif %}><span>Non-fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('non-fiction', 0)) }}</span></a></li>
+        <li><a href="/all?form=fiction" {% if path == '/all' and p.form == 'fiction' %}aria-current="page"{% endif %}><span>Fiction</span><span class="n">{{ '{:,}'.format(nav.forms.get('fiction', 0)) }}</span></a></li>
         <li><a href="/authors" {% if path == '/authors' %}aria-current="page"{% endif %}><span>Authors</span><span class="n">{{ '{:,}'.format(c.authors) }}</span></a></li>
         <li><a href="/themes" {% if path == '/themes' %}aria-current="page"{% endif %}><span>Themes</span><span class="n">{{ c.themes }}</span></a></li>
         <li><a href="/tags" {% if path == '/tags' %}aria-current="page"{% endif %}><span>Tags</span><span class="n">{{ c.tags }}</span></a></li>
         <li><a href="/series" {% if path == '/series' %}aria-current="page"{% endif %}><span>Series &amp; collections</span><span class="n">{{ c.series }}</span></a></li>
         <li><a href="/folders" {% if path == '/folders' %}aria-current="page"{% endif %}><span>Folders</span></a></li>
-        <li><a href="/?sort=added" {% if p.sort == 'added' and path == '/' %}aria-current="page"{% endif %}><span>Recently added</span></a></li>
+        <li><a href="/all?sort=added" {% if p.sort == 'added' and path == '/all' %}aria-current="page"{% endif %}><span>Recently added</span></a></li>
         {% if not shared %}<li><a href="/reading" {% if path == '/reading' %}aria-current="page"{% endif %}><span>Reading</span>{% if reading_n %}<span class="n">{{ reading_n }}</span>{% endif %}</a></li>{% endif %}
       </ul>
     </nav>
 
     <nav class="ft-list" aria-label="File types">
       {% for ft, n in nav.fts %}
-      <a class="chip{% if ft in (p.ft or []) %} on{% endif %}" href="/?{{ qs(p, ft=('toggle', ft)) if path == '/' else 'ft=' ~ ft }}" {% if ft in (p.ft or []) %}aria-current="page"{% endif %}>{{ ft }} <span class="n">{{ n }}</span></a>
+      <a class="chip{% if ft in (p.ft or []) %} on{% endif %}" href="/all?{{ qs(p, ft=('toggle', ft)) if path == '/all' else 'ft=' ~ ft }}" {% if ft in (p.ft or []) %}aria-current="page"{% endif %}>{{ ft }} <span class="n">{{ n }}</span></a>
       {% endfor %}
     </nav>
 
-    <form class="auto nav-filters" action="/" method="get">
-      {% if path == '/' %}{% for k, v in p.items() %}{% if k not in ('theme', 'tag', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}{% endif %}
+    <form class="auto nav-filters" action="/all" method="get">
+      {% if path == '/all' %}{% for k, v in p.items() %}{% if k not in ('theme', 'tag', 'page') %}{% if v is string %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% else %}{% for x in v %}<input type="hidden" name="{{ k }}" value="{{ x }}">{% endfor %}{% endif %}{% endif %}{% endfor %}{% endif %}
       <details class="nav-d" id="d-themes" {% if p.theme %}open{% endif %}>
         <summary>Themes{% if p.theme %} · {{ p.theme|length }}{% endif %}</summary>
         {% for group, label in (('non-fiction', 'Non-fiction'), ('fiction', 'Fiction genres')) %}

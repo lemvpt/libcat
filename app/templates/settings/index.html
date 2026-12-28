@@ -3,9 +3,9 @@
 {% block body %}
 <section class="sec">
   <div class="stats">
-    <a href="/"><span class="n num">{{ '{:,}'.format(stats.works) }}</span><span>Records</span></a>
+    <a href="/all"><span class="n num">{{ '{:,}'.format(stats.works) }}</span><span>Records</span></a>
     <a href="/settings/review"><span class="n num">{{ scount.review }}</span><span>Need review</span></a>
-    <a href="/?vis=hidden"><span class="n num">{{ stats.hidden }}</span><span>Hidden records</span></a>
+    <a href="/all?vis=hidden"><span class="n num">{{ stats.hidden }}</span><span>Hidden records</span></a>
     <a href="/folders"><span class="n num">{{ '{:,}'.format(stats.files) }}</span><span>Files</span></a>
     <a href="/settings/unlinked"><span class="n num">{{ scount.unlinked }}</span><span>Unlinked files</span></a>
     <a href="/settings/missing"><span class="n num">{{ scount.missing }}</span><span>Missing files</span></a>

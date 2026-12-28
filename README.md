@@ -122,6 +122,7 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
   - View mode shows an APA 7 citation (click it to copy), plus each file's path relative to the library root.
   - Admins switch to **Edit** to change fields, themes and tags, rename files to the standard name, attach or detach files, send files to the BIN, or delete the record.
 - **Reading:** PDFs in a reader built on PDF.js, with contents, search and zoom (*Print view* opens the browser's own viewer); EPUB, MOBI, AZW3 and FB2 in a reader with contents, text size, font, line spacing, one or two columns, page width, paged or scrolled layout, justification, tone (light, sepia, gray, dark, black) and brightness; CBZ/CBR comics page by page or as a scroll.
+- **Dashboard:** the first page shows up to six publications the user is reading, the six latest records and, for administrators, what needs attention (import folder, review queue, missing and unlinked files, BIN) with the totals of the settings overview. The shared yearly login has no dashboard and starts at *Everything* (`/all`).
 - **Reading positions:** each user's place in every PDF, book, comic, web page, text or audio file is kept on the server (table `progress`), so a file opens where they left it on any device. **Reading** in the side rail lists what they are reading, with *Mark as read*. The shared yearly login stores none of this.
 - **Main file:** the arrow beside another file of a record makes it the main file, the one the *Read* button opens. Everyone's reading progress in the old main file is discarded, after a warning.
 - **Export:** *Export or delete…* above a filtered list exports exactly those results. Settings › Export offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
@@ -260,8 +261,9 @@ export DATA_DIR=$PWD/data-dev LIBRARY_ROOT=/path/to/a/COPY/of/the/library COOKIE
 
 On macOS, an instant copy-on-write clone of the library, safe for testing renames and deletions, takes one command: `cp -Rc ~/Biblioteca /tmp/testlib`.
 
-Two test scripts run against a running dev instance:
+These test scripts run against a running dev instance:
 - `tests/smoke.py` requests every page;
+- `tests/dashboard.py` checks the first page for each kind of user;
 - `tests/write_flow.py` edits, renames, bins, scans and deletes. It refuses to run unless LIBRARY_ROOT looks like a test copy.
 
 Third-party code and fonts: see `VENDOR.md`.

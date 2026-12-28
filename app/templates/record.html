@@ -40,7 +40,7 @@
     <h1>{{ w.title }}</h1>
     {% if w.subtitle %}<p class="subtitle">{{ w.subtitle }}</p>{% endif %}
     {% set au = jl(w.authors) %}
-    {% if au %}<p class="by">{% for a in au %}<a href="/?author={{ a.split(',')[0]|urlencode }}">{{ display_name(a) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if w.editors_only %} <span class="muted">({{ 'eds.' if au|length > 1 else 'ed.' }})</span>{% endif %}</p>{% endif %}
+    {% if au %}<p class="by">{% for a in au %}<a href="/all?author={{ a.split(',')[0]|urlencode }}">{{ display_name(a) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if w.editors_only %} <span class="muted">({{ 'eds.' if au|length > 1 else 'ed.' }})</span>{% endif %}</p>{% endif %}
     {% if w.visibility == 'hidden' %}<p class="pill hid" style="margin-top:var(--s1)">Hidden record</p>{% endif %}
   </header>
 
@@ -108,22 +108,22 @@
     <section aria-labelledby="h-meta">
       <h2 class="label" id="h-meta">Details</h2>
       <dl class="meta">
-        {% if w.container %}<dt>In</dt><dd><a href="/?container={{ w.container|urlencode }}">{{ w.container }}</a></dd>{% endif %}
-        {% if w.publisher %}<dt>Publisher</dt><dd><a href="/?publisher={{ w.publisher|urlencode }}">{{ w.publisher }}</a></dd>{% endif %}
-        <dt>Published</dt><dd>{% if w.year %}<a href="/?year_from={{ w.year }}&year_to={{ w.year }}">{{ w.year }}</a>{% else %}n.d.{% endif %}{% if w.edition %} · {{ w.edition }} edition{% endif %}{% if w.volume %} · vol. {{ w.volume }}{% endif %}</dd>
-        {% if w.series_name %}<dt>Series</dt><dd><a href="/?series={{ w.series_id }}">{{ w.series_name }}</a>{% if w.series_index %} · #{{ w.series_index|string|trim('#') }}{% endif %}</dd>{% endif %}
-        <dt>Form</dt><dd><a href="/?form={{ w.form }}">{{ w.form }}</a> · <a href="/?type={{ w.type }}">{{ w.type }}</a></dd>
-        {% if w.area %}<dt>Area</dt><dd><a href="/?area={{ w.area }}">{{ areas.get(w.area, w.area) }}</a></dd>{% endif %}
-        {% if w.language %}<dt>Language</dt><dd><a href="/?lang={{ w.language }}">{{ w.language }}</a></dd>{% endif %}
+        {% if w.container %}<dt>In</dt><dd><a href="/all?container={{ w.container|urlencode }}">{{ w.container }}</a></dd>{% endif %}
+        {% if w.publisher %}<dt>Publisher</dt><dd><a href="/all?publisher={{ w.publisher|urlencode }}">{{ w.publisher }}</a></dd>{% endif %}
+        <dt>Published</dt><dd>{% if w.year %}<a href="/all?year_from={{ w.year }}&year_to={{ w.year }}">{{ w.year }}</a>{% else %}n.d.{% endif %}{% if w.edition %} · {{ w.edition }} edition{% endif %}{% if w.volume %} · vol. {{ w.volume }}{% endif %}</dd>
+        {% if w.series_name %}<dt>Series</dt><dd><a href="/all?series={{ w.series_id }}">{{ w.series_name }}</a>{% if w.series_index %} · #{{ w.series_index|string|trim('#') }}{% endif %}</dd>{% endif %}
+        <dt>Form</dt><dd><a href="/all?form={{ w.form }}">{{ w.form }}</a> · <a href="/all?type={{ w.type }}">{{ w.type }}</a></dd>
+        {% if w.area %}<dt>Area</dt><dd><a href="/all?area={{ w.area }}">{{ areas.get(w.area, w.area) }}</a></dd>{% endif %}
+        {% if w.language %}<dt>Language</dt><dd><a href="/all?lang={{ w.language }}">{{ w.language }}</a></dd>{% endif %}
         {% if w.doi %}{% set doi = w.doi|trim|replace('https://doi.org/', '')|replace('http://dx.doi.org/', '')|replace('doi:', '') %}
         <dt>DOI</dt><dd><a class="ext" href="https://doi.org/{{ doi }}" target="_blank" rel="noopener noreferrer" title="Open the publication's page (via doi.org) in a new tab">{{ doi }}</a></dd>{% endif %}
         {% if w.isbn %}<dt>ISBN</dt><dd>{% for i in w.isbn.split(',') if i.strip() %}{% set n = i|replace('-', '')|replace(' ', '')|upper %}<a class="ext" href="https://openlibrary.org/isbn/{{ n|urlencode }}" target="_blank" rel="noopener noreferrer" title="Open this edition's page at Open Library in a new tab">{{ i.strip() }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
         {% if w.url %}<dt>Source</dt><dd><a class="ext" href="{{ w.url }}" target="_blank" rel="noopener noreferrer" title="Open the original web page in a new tab">{{ w.url|replace('https://', '')|replace('http://', '')|trim('/') }}</a></dd>{% endif %}
         {% if admin %}<dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
         <dt>Cite key</dt><dd>{{ w.citekey }}</dd>{% endif %}
-        {% if themes %}<dt>Themes</dt><dd><span class="taglist">{% for t in themes %}<a class="chip" href="/?theme={{ t.id }}">{{ t.label }}</a>{% endfor %}</span></dd>{% endif %}
-        {% if tags %}<dt>Tags</dt><dd><span class="taglist">{% for t in tags %}<a class="chip" href="/?tag={{ t.id }}">#{{ t.name }}</a>{% endfor %}</span></dd>{% endif %}
-        {% set kws = jl(w.keywords) %}{% if kws %}<dt>Keywords</dt><dd>{% for k in kws %}<a href="/?kw={{ k|urlencode }}">{{ k }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+        {% if themes %}<dt>Themes</dt><dd><span class="taglist">{% for t in themes %}<a class="chip" href="/all?theme={{ t.id }}">{{ t.label }}</a>{% endfor %}</span></dd>{% endif %}
+        {% if tags %}<dt>Tags</dt><dd><span class="taglist">{% for t in tags %}<a class="chip" href="/all?tag={{ t.id }}">#{{ t.name }}</a>{% endfor %}</span></dd>{% endif %}
+        {% set kws = jl(w.keywords) %}{% if kws %}<dt>Keywords</dt><dd>{% for k in kws %}<a href="/all?kw={{ k|urlencode }}">{{ k }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
         {% if admin and w.notes %}<dt>Notes</dt><dd class="notes">{{ w.notes|linkify }}</dd>{% endif %}
       </dl>
     </section>

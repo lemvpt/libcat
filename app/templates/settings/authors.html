@@ -23,7 +23,7 @@
         {% for name, n in g.names %}
         <input type="hidden" name="variant" value="{{ name }}">
         <label class="check"><input type="radio" name="canonical" value="{{ name }}" {% if name == g.suggested %}checked{% endif %}>
-          <span>{{ name }}</span> <a class="faint" href="/?author=%22{{ name|replace('"', '')|urlencode }}%22">{{ n }} {{ 'record' if n == 1 else 'records' }}</a></label>
+          <span>{{ name }}</span> <a class="faint" href="/all?author=%22{{ name|replace('"', '')|urlencode }}%22">{{ n }} {{ 'record' if n == 1 else 'records' }}</a></label>
         {% endfor %}
         <label class="sr-only" for="c{{ gi }}">Or type the spelling to keep</label>
         <input id="c{{ gi }}" name="custom" type="text" placeholder="…or type another spelling" class="agroup-custom">

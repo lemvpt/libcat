@@ -4,7 +4,7 @@
 <header class="head">
   <nav class="crumbs" aria-label="Folder path"><a href="/folders">Library</a>{% for name, full in crumbs %}<span>/</span><a href="/folders?path={{ full|urlencode }}">{{ name }}</a>{% endfor %}</nav>
   <div class="head-row"><h1>{{ crumbs[-1][0] if crumbs else 'Folders' }}</h1>
-    {% if fpath %}<a class="linkish" href="/?folder={{ fpath|urlencode }}">Show records in this folder</a>{% endif %}</div>
+    {% if fpath %}<a class="linkish" href="/all?folder={{ fpath|urlencode }}">Show records in this folder</a>{% endif %}</div>
 </header>
 {% if subs %}
 <ul class="dirs">
