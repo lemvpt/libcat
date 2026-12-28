@@ -3,7 +3,7 @@
 {% block content %}
 <header class="head"><h1>{{ heading }}</h1></header>
 
-{% if items %}
+{% if items or form %}
 <div class="toolbar idx-tools">
   <div class="nav-search idx-search" role="search">
     <label class="sr-only" for="idx-q">Find {{ noun }}</label>
@@ -13,12 +13,15 @@
   <span class="sp"></span>
   <span class="count num" id="idx-n" data-noun="{{ noun }}">{{ '{:,}'.format(items|length) }} {{ noun if items|length == 1 else noun ~ 's' }}</span>
   <form class="auto inline" method="get" action="/{{ kind }}">
+    <label for="form" class="sr-only">Show</label>
+    <select id="form" name="form">{% for k, lab in (('', 'All'), ('fiction', 'Fiction'), ('non-fiction', 'Non-fiction')) %}<option value="{{ k }}" {% if k == form %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select>
     <label for="sort" class="sr-only">Sort</label>
     <select id="sort" name="sort">{% for k, lab in sorts %}<option value="{{ k }}" {% if k == sort %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select>
-    <button class="btn small ghost nav-apply" type="submit">Sort</button>
+    <button class="btn small ghost nav-apply" type="submit">Apply</button>
   </form>
 </div>
 {% else %}<p class="balloon">No {{ noun }}s yet.</p>{% endif %}
+{% if form and not items %}<p class="balloon">No {{ form }} {{ noun }}s.</p>{% endif %}
 {% if items and sort in ('read', 'shared') and not items|selectattr(3)|list %}<p class="balloon">{{ 'Nothing read yet. Books you open in the reader are listed here first.' if sort == 'read' else 'Nothing shared yet.' }}</p>{% endif %}
 
 {% if items %}

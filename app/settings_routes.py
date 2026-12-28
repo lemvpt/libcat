@@ -802,7 +802,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
         return JSONResponse({'ok': True})
 
     def import_rows():
-        rows = db.get().execute('''SELECT i.*, w.title, w.subtitle, w.authors, w.year, w.type, w.area, w.vis_after, w.series_index,
+        rows = db.get().execute('''SELECT i.*, w.title, w.subtitle, w.authors, w.year, w.type, w.area, w.vis_after, w.series_index, w.cover,
             s.name series_name, f.filetype, f.size, f.id fid, f.path,
             (SELECT group_concat(t.label, ', ') FROM work_themes wt JOIN themes t ON t.id=wt.theme_id WHERE wt.work_id=w.id) themes
             FROM imports i LEFT JOIN works w ON w.id=i.work_id LEFT JOIN files f ON f.id=i.file_id

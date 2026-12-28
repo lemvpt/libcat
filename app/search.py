@@ -134,6 +134,8 @@ def build(params, is_admin, count_only=False):
         where.append('w.date_added>=?'); args.append(a1)
     if a2:
         where.append('w.date_added<=?'); args.append(a2)
+    if params.get('hasnotes') and is_admin:        # notes are shown to administrators only
+        where.append("trim(coalesce(w.notes,''))<>''")
     if params.get('review'):
         where.append('w.needs_review=1')
     if params.get('nofile'):

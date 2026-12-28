@@ -1,5 +1,5 @@
 """Filesystem: safe paths inside the library, moving to the BIN, renaming, covers, comic pages."""
-import html, io, json, os, posixpath, re, shutil, subprocess, time, unicodedata, zipfile
+import html, io, json, os, posixpath, re, secrets, shutil, subprocess, time, unicodedata, zipfile
 from pathlib import Path
 from urllib.parse import urljoin
 from . import config
@@ -267,10 +267,35 @@ def fill_source(c, wid):
     return ''
 
 
-def html_view(p, source, own_url):
+# Runs inside a page shown in the reader. The page is sandboxed on its own origin, so it talks to the reader by message.
+SCROLL_JS = '''(()=>{let user=false,t=0,mine=0;const e=document.scrollingElement||document.documentElement,
+max=()=>e.scrollHeight-innerHeight,say=()=>{t=0;const m=max();if(m>8)parent.postMessage({ler:"at",frac:Math.min(1,Math.max(0,scrollY/m))},"*")};
+let want=0;const go=()=>{if(!user&&want){mine=Date.now();scrollTo({top:want*max(),behavior:"instant"})}};
+addEventListener("message",v=>{if(v.source===parent&&v.data&&v.data.ler==="go"){want=+v.data.frac||0;go()}});
+for(const n of["wheel","touchstart","pointerdown","keydown"])addEventListener(n,()=>{user=true},{passive:true,capture:true});
+addEventListener("scroll",()=>{if(Date.now()-mine>400)user=true;if(user&&!t)t=setTimeout(say,300)},{passive:true});
+addEventListener("load",go);addEventListener("DOMContentLoaded",()=>new ResizeObserver(go).observe(document.body));
+parent.postMessage({ler:"ready"},"*")})()'''
+
+
+def text_view(p, nonce):
+    """A plain text file as a page, so the reader can follow the position in it."""
+    raw = Path(p).read_bytes()
+    enc = 'utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig'
+    try:
+        t = raw.decode(enc)
+    except UnicodeDecodeError:
+        t = raw.decode('cp1252', 'replace')
+    return (f'<!doctype html><meta charset="utf-8"><script nonce="{nonce}">{SCROLL_JS}</script>'
+            '<style>body{margin:0 auto;max-width:80ch;padding:24px 16px}pre{font:15px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}</style>'
+            f'<pre>{html.escape(t)}</pre>').encode()
+
+
+def html_view(p, source, own_url, nonce):
     """A saved web page prepared for the viewer: relative styles, images and links point to the page's original
     address, links open in a new tab, links inside the page still jump. The file on disk is not touched.
-    Scripts stay off: the response's Content-Security-Policy sandboxes the page (see main.serve_html)."""
+    The page's scripts stay off: the response's Content-Security-Policy sandboxes it and lets only SCROLL_JS run
+    (see main.serve_html)."""
     raw = Path(p).read_bytes()
     m = re.search(rb'<meta[^>]+charset\s*=\s*["\']?([\w-]+)', raw[:4096], re.I)
     enc = 'utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig' if raw[:3] == b'\xef\xbb\xbf' else m.group(1).decode() if m else 'utf-8'
@@ -286,6 +311,7 @@ def html_view(p, source, own_url):
     if old and _attr(old.group(0), 'href'):
         base = web_url(urljoin(base, _attr(old.group(0), 'href'))) or base
     t = re.sub(r'<base\b[^>]*>', '', t, flags=re.I)
+    t = re.sub(r'</?noscript\b[^>]*>', '', t, flags=re.I)       # what the page shows without its scripts
 
     def meta(m):      # the page's own policies must not block its styles or send our address along
         return '' if _attr(m.group(0), 'http-equiv').lower() in ('content-security-policy', 'refresh') \
@@ -310,7 +336,8 @@ def html_view(p, source, own_url):
     t = re.sub(r'(<a\b[^>]*?\shref\s*=\s*)(["\']?)#([^"\'\s>]*)\2', lambda m: f'{m[1]}"{own}#{m[3]}" target="_self"', t, flags=re.I)
     # some pages stay invisible until their script has run; scripts are off here, so show them
     add = (f'<base href="{html.escape(base)}" target="_blank">'
-           '<style>html,body{opacity:1!important;visibility:visible!important}</style>')
+           '<style>html,body{opacity:1!important;visibility:visible!important}</style>'
+           f'<script nonce="{nonce}">{SCROLL_JS}</script>')
     head = re.search(r'<head\b[^>]*>', t, re.I) or re.search(r'<html\b[^>]*>', t, re.I) or re.match(r'\s*<!doctype[^>]*>', t, re.I)
     at = head.end() if head else 0
     return (t[:at] + add + t[at:]).encode('utf-8', 'replace')
@@ -350,6 +377,42 @@ def _thumb(data_or_img, out):
     img.thumbnail((360, 520))
     img.save(out, 'WEBP', quality=72)
     return out
+
+
+def own_cover(name):
+    """Path of an uploaded cover image (works.cover holds its name)."""
+    return config.OWN_COVERS_DIR / f'{name}.webp'
+
+
+def save_own_cover(data):
+    """Store an uploaded image as a cover; returns its name. ValueError when it is not a usable image."""
+    from PIL import Image, ImageOps
+    try:
+        img = Image.open(io.BytesIO(data), formats=('JPEG', 'PNG', 'WEBP', 'GIF'))
+        if img.width * img.height > 60_000_000:
+            raise ValueError('The image is too large: use one under 60 megapixels')
+        if min(img.size) < 40:
+            raise ValueError('The image is too small')
+        if img.format == 'JPEG':
+            img.draft('RGB', (1000, 1500))
+        img = ImageOps.exif_transpose(img)       # phone photos are often stored sideways
+        img.thumbnail((600, 900))
+        if img.mode != 'RGB':                    # transparent parts become white
+            img = img.convert('RGBA')
+            img = Image.alpha_composite(Image.new('RGBA', img.size, 'white'), img).convert('RGB')
+        buf = io.BytesIO(); img.save(buf, 'WEBP', quality=80)
+    except ValueError as e:
+        raise ValueError(str(e) if str(e).startswith('The image') else 'The image could not be read') from None
+    except Exception:
+        raise ValueError('Use a JPEG, PNG, WebP or GIF image') from None
+    name = secrets.token_hex(8)
+    own_cover(name).write_bytes(buf.getvalue())
+    return name
+
+
+def drop_own_cover(name):
+    if name:
+        own_cover(name).unlink(missing_ok=True)
 
 
 def archive_list(p):

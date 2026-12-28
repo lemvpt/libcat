@@ -8,7 +8,8 @@ const stage = $('stage');
 const nav = $('rnav');
 const slider = $('slider');
 const loc = $('loc');
-const key = 'ler-pos-' + root.dataset.file;
+const place = window.place;                 // where this user is, kept on the server (reader-track.js)
+const key = 'ler-pos-' + root.dataset.file;   // where positions were kept before: used once, then removed
 const OPT_KEY = 'ler-reader-opts';
 const DEFAULTS = { size: 100, font: 'book', lh: '1.55', cols: '2', width: '720', flow: 'paginated', justify: '0', tone: 'auto', bright: 100 };
 let opts = { ...DEFAULTS };
@@ -42,7 +43,7 @@ const css = () => {
 `;
 };
 
-let view;
+let view, opened = false;
 function apply() {
   if (!view) return;
   const r = view.renderer;
@@ -118,13 +119,15 @@ async function open() {
     const { fraction, tocItem } = e.detail;
     slider.value = Math.round((fraction || 0) * 1000);
     loc.textContent = Math.round((fraction || 0) * 100) + '%';
-    try { localStorage.setItem(key, e.detail.cfi || ''); } catch (err) {}
+    if (opened) place.at(e.detail.cfi || '', fraction || 0);
     document.querySelectorAll('#toc a').forEach(a => a.toggleAttribute('aria-current', !!tocItem && a.dataset.href === tocItem.href));
   });
-  let saved = null;
-  try { saved = localStorage.getItem(key); } catch (err) {}
+  let saved = place.start?.loc || null;
+  try { if (place.on && !saved) saved = localStorage.getItem(key); localStorage.removeItem(key); } catch (err) {}
   if (saved) await view.goTo(saved).catch(() => view.renderer.next());
   else await view.renderer.next();
+  opened = true;
+  if (view.lastLocation) place.at(view.lastLocation.cfi || '', view.lastLocation.fraction || 0);
   $('prev').onclick = () => view.goLeft();
   $('next').onclick = () => view.goRight();
   slider.addEventListener('change', () => view.goToFraction(slider.value / 1000));

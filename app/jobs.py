@@ -346,6 +346,8 @@ def delete_works(ids, with_files=False, user=''):
                     log.warning('delete: could not move %s to BIN: %s', f['path'], e)
         for t in ('work_files', 'work_themes', 'work_tags'):
             con.execute(f'DELETE FROM {t} WHERE work_id=?', (wid,))
+        own = con.execute('SELECT cover FROM works WHERE id=?', (wid,)).fetchone()
+        files.drop_own_cover(own and own[0])
         con.execute('DELETE FROM works WHERE id=?', (wid,))
         con.execute('DELETE FROM works_fts WHERE rowid=?', (wid,))
     con.commit(); con.close()

@@ -1,0 +1,14 @@
+{# one record in a list, inside its <a class="row">: needs w, theme_labels, progress #}
+      {% with cls='thumb' %}{% include '_cover.html' %}{% endwith %}
+      <span>
+        <b>{{ w.title }}{% if w.subtitle %}<span class="sub">: {{ w.subtitle }}</span>{% endif %}</b>
+        <span class="meta">{{ authors_short(w) or 'No author' }}<span class="sep">·</span>{{ w.year or 'n.d.' }}{% if w.publisher %}<span class="sep">·</span>{{ w.publisher }}{% elif w.container %}<span class="sep">·</span>{{ w.container }}{% endif %}{% if w.series_name %}<span class="sep">·</span>{{ w.series_name }}{% if w.series_index %} #{{ w.series_index|string|trim('#') }}{% endif %}{% endif %}</span>
+        {% set th = jl(w.themes) %}{% if th %}<span class="tags">{% for t in th %}<span>{{ theme_labels.get(t, t) }}</span>{% endfor %}</span>{% endif %}
+      </span>
+      <span class="right">
+        <span class="pill">{{ jl(w.filetypes)|join(' · ') or 'no file' }}</span>
+        <span>{{ w.type or '' }}</span>
+        {% if not reading %}{% with pr=progress.get(w.id), num=False %}{% include '_progress.html' %}{% endwith %}{% endif %}
+        {% if w.visibility == 'hidden' %}<span class="pill hid">hidden</span>{% endif %}
+        {% if admin and w.needs_review %}<span class="pill rev">review</span>{% endif %}
+      </span>

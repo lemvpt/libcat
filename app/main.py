@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 from markupsafe import Markup, escape
 
-from . import auth, cite, config, db, files, importer, palette, reminder, search, jobs, tools
+from . import auth, cite, config, db, files, importer, palette, reading, reminder, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
@@ -111,6 +111,9 @@ CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe
        "font-src 'self' data: blob:; frame-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; "
        "object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 
+# PDF.js decodes scanned images (JBIG2, JPEG 2000) with WebAssembly; its reader page and its workers may run that.
+CSP_PDF = CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+
 
 class Gate(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -129,7 +132,7 @@ class Gate(BaseHTTPMiddleware):
         except Exception as e:
             log.error('%s %s\n%s', request.method, path, traceback.format_exc())
             return tpl.TemplateResponse(request, 'error.html', ctx(request, code=500, message='Something went wrong. The error was logged in Settings › Errors and messages.'), status_code=500)
-        resp.headers.setdefault('Content-Security-Policy', CSP)
+        resp.headers.setdefault('Content-Security-Policy', CSP_PDF if path.startswith('/static/vendor/pdfjs/') else CSP)
         resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
         resp.headers.setdefault('Referrer-Policy', 'same-origin')
         resp.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
@@ -268,7 +271,7 @@ def ctx(request, **kw):
                 site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION, av=asset_v(),
                 nav=nav_data(admin) if request.state.user else None, params=params_of(request), qs=qs,
                 authors_short=authors_short, display_name=display_name, human_size=human_size, jl=jl,
-                viewable=config.VIEWABLE)
+                viewable=config.VIEWABLE, reading_n=reading.count(request.state.user, admin))
     base.update(kw)
     return base
 
@@ -298,7 +301,7 @@ def get_file(request, fid):
 async def http_error(request: Request, exc: HTTPException):
     if not getattr(request.state, 'user', None) and exc.status_code in (401, 403):
         return RedirectResponse('/login', 303)
-    if request.url.path.startswith(('/f/', '/cover/', '/comic/', '/api/')):
+    if request.url.path.startswith(('/f/', '/cover/', '/comic/', '/api/', '/progress/')):
         return Response(str(exc.detail), exc.status_code)
     return tpl.TemplateResponse(request, 'error.html', ctx(request, code=exc.status_code, message=exc.detail), status_code=exc.status_code)
 
@@ -357,11 +360,50 @@ def browse(request: Request):
     if p.get('series'):
         series = db.get().execute('SELECT * FROM series WHERE id=?', (search.to_int(p['series']),)).fetchone()
     resp = tpl.TemplateResponse(request, 'browse.html', ctx(request, rows=rows, total=total, page=page, per=per, err=err,
+                                progress=reading.of_works(request.state.user, [r['id'] for r in rows]),
                                 view=view, theme_labels=themes, tag_labels=tags, series=series,
                                 pages=(total + per - 1) // per))
     if p.get('view') in ('list', 'gallery'):
         resp.set_cookie('ler_view', p['view'], max_age=365 * 86400, samesite='lax', secure=config.COOKIE_SECURE)
     return resp
+
+
+@app.get('/reading', response_class=HTMLResponse)
+def reading_list(request: Request, marked: int = 0):
+    no_shared(request)
+    rows, progress = reading.current(request.state.user, is_admin(request))
+    themes = dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes'))
+    undo = None
+    if marked:
+        p = reading.of_file(request.state.user, marked)
+        undo = db.get().execute('''SELECT w.title FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=?''', (marked,)).fetchone() if p and p['done'] else None
+    return tpl.TemplateResponse(request, 'reading.html', ctx(request, rows=rows, progress=progress, theme_labels=themes, undo=undo, marked=marked))
+
+
+@app.post('/progress/{fid}')
+async def progress_save(request: Request, fid: int):
+    """The reader reports where the user is: {"loc": place in the file, "frac": 0–1}."""
+    no_shared(request)
+    get_file(request, fid)
+    try:
+        d = await request.json()
+        loc, frac = str(d.get('loc') or '')[:2000], float(d.get('frac'))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, 'Not a reading position')
+    if not 0 <= frac <= 1:
+        raise HTTPException(400, 'Not a reading position')
+    reading.save(request.state.user, fid, loc, frac)
+    return Response(status_code=204)
+
+
+@app.post('/progress/{fid}/done')
+def progress_done(request: Request, fid: int, done: int = Form(...), to: str = Form('list')):
+    no_shared(request)
+    get_file(request, fid)
+    reading.mark(request.state.user, fid, bool(done))
+    if to.isdigit():
+        return RedirectResponse(f'/w/{to}', 303)
+    return RedirectResponse(f'/reading?marked={fid}' if done else '/reading', 303)
 
 
 @app.get('/search', response_class=HTMLResponse)
@@ -381,9 +423,10 @@ def series_list(request: Request):
     return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows))
 
 
-def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=None, group=None):
+def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=None, group=None, form=''):
     """The authors, themes and tags lists. `sorts` maps ?sort= to (label, key of the row or None for A–Z); newest or
-    largest first, names without a value last. `extra` maps a sort to the text shown next to the record count."""
+    largest first, names without a value last. `extra` maps a sort to the text shown next to the record count.
+    `form` is the fiction / non-fiction filter in use; the rows passed in are already filtered by it."""
     sort = request.query_params.get('sort')
     sort = sort if sort in sorts else 'name'
     fold = lambda r: unicodedata.normalize('NFKD', r[name]).encode('ascii', 'ignore').decode().lower().lstrip(" '\"(")
@@ -394,11 +437,18 @@ def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=Non
     show = (extra or {}).get(sort, lambda r: '')
     item = lambda r: (r[name], r['n'], href(r), show(r))
     groups = [(label, [item(r) for r in rows if test(r)]) for label, test in group] if group else None
+    groups = [g for g in groups if g[1]] if groups else None
     return tpl.TemplateResponse(request, 'index.html', ctx(request, kind=kind, heading=heading, noun=noun, groups=groups,
-                                items=[item(r) for r in rows], sort=sort, sorts=[(k, v[0]) for k, v in sorts.items()]))
+                                items=[item(r) for r in rows], sort=sort, sorts=[(k, v[0]) for k, v in sorts.items()], form=form))
 
 
-BY_NAME = {'name': ('Alphabetical', None), 'count': ('Record count', 'n')}
+BY_NAME = {'name': ('A-Z', None), 'count': ('Records', 'n')}
+
+
+def _form_filter(request):
+    """?form= of the list pages: 'fiction', 'non-fiction' or '' for all."""
+    form = request.query_params.get('form')
+    return form if form in config.FORMS else ''
 
 
 @app.get('/authors', response_class=HTMLResponse)
@@ -407,20 +457,22 @@ def authors_index(request: Request):
     "shared" comes from the activity log and is offered to administrators, who make the share links."""
     admin = is_admin(request)
     vis = "AND w.visibility<>'pending'" if admin else "AND w.visibility='public'"
+    form = _form_filter(request)
     rows = db.get().execute(f'''SELECT trim(j.value) name, count(DISTINCT w.id) n, max(w.date_added) added, max(w.year) published,
             max(r.at) read, max(s.at) shared
         FROM works w JOIN json_each(w.authors) j
         LEFT JOIN reads r ON r.work_id=w.id AND r.user_id=?
         LEFT JOIN (SELECT CAST(substr(target, 6) AS INTEGER) wid, max(at) at FROM audit WHERE action='share-create' GROUP BY 1) s ON s.wid=w.id
-        WHERE trim(j.value) <> '' {vis} GROUP BY trim(j.value) COLLATE NOCASE''', (request.state.user['id'],)).fetchall()
+        WHERE trim(j.value) <> '' {vis} AND (?='' OR w.form=?) GROUP BY trim(j.value) COLLATE NOCASE''',
+        (request.state.user['id'], form, form)).fetchall()
     sorts = {**BY_NAME, 'added': ('Date added', 'added'), 'published': ('Recently published', 'published'),
              'read': ('Recently read', 'read')}
     if admin:
         sorts['shared'] = ('Recently shared', 'shared')
     day = lambda k: lambda r: (str(r[k]) if r[k] else '')[:10]
     return _index_page(request, 'authors', 'Authors', 'author', rows, 'name',
-                       lambda r: '/?' + qs({}, author='"' + r['name'].replace('"', '') + '"'), sorts,
-                       extra={k: day(k) for k in ('added', 'published', 'read', 'shared')})
+                       lambda r: '/?' + qs({}, author='"' + r['name'].replace('"', '') + '"', form=form or None), sorts,
+                       extra={k: day(k) for k in ('added', 'published', 'read', 'shared')}, form=form)
 
 
 @app.get('/themes', response_class=HTMLResponse)
@@ -429,16 +481,20 @@ def themes_index(request: Request):
     rows = db.get().execute(f'''SELECT t.id, t.label, t.form, count(DISTINCT w.id) n FROM themes t
         LEFT JOIN work_themes wt ON wt.theme_id=t.id LEFT JOIN works w ON w.id=wt.work_id {vis}
         GROUP BY t.id''').fetchall()
+    form = _form_filter(request)        # a theme is itself fiction or non-fiction
+    if form:
+        rows = [r for r in rows if (r['form'] == 'fiction') == (form == 'fiction')]
     return _index_page(request, 'themes', 'Themes', 'theme', rows, 'label', lambda r: '/?theme=' + r['id'], BY_NAME,
-                       group=[('Non-fiction', lambda r: r['form'] != 'fiction'), ('Fiction genres', lambda r: r['form'] == 'fiction')])
+                       group=[('Non-fiction', lambda r: r['form'] != 'fiction'), ('Fiction genres', lambda r: r['form'] == 'fiction')], form=form)
 
 
 @app.get('/tags', response_class=HTMLResponse)
 def tags_index(request: Request):
     vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
+    form = _form_filter(request)
     rows = db.get().execute(f'''SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
-        JOIN works w ON w.id=wt.work_id WHERE 1 {vis} GROUP BY t.id''').fetchall()
-    return _index_page(request, 'tags', 'Tags', 'tag', rows, 'name', lambda r: f"/?tag={r['id']}", BY_NAME)
+        JOIN works w ON w.id=wt.work_id WHERE (?='' OR w.form=?) {vis} GROUP BY t.id''', (form, form)).fetchall()
+    return _index_page(request, 'tags', 'Tags', 'tag', rows, 'name', lambda r: '/?' + qs({}, tag=str(r['id']), form=form or None), BY_NAME, form=form)
 
 
 @app.get('/folders', response_class=HTMLResponse)
@@ -503,6 +559,8 @@ def record(request: Request, wid: int, edit: int = 0):
                      target_folder=importer.target_folder(con, w))
     return tpl.TemplateResponse(request, 'record.html', ctx(request, w=w, files=fl, themes=th, tags=tg, ref_text=ref_text,
                                 ref_html=ref_html, siblings=siblings, editing=editing, history=hist,
+                                progress={f['id']: reading.of_file(request.state.user, f['id']) for f in fl if f['role'] == 'primary'},
+                                loss=reading.loss(request.state.user, reading.main_file(con, wid)) if is_admin(request) else '',
                                 msg=request.query_params.get('msg'), **extra))
 
 
@@ -558,6 +616,7 @@ async def record_save(request: Request, wid: int):
             tag_id = c.execute('SELECT id FROM tags WHERE name=?', (name[:80],)).fetchone()[0]
             c.execute('INSERT OR IGNORE INTO work_tags(work_id,tag_id) VALUES (?,?)', (wid, tag_id))
         # file roles
+        main = reading.main_file(c, wid)
         for key in f.keys():
             m = re.fullmatch(r'role_(\d+)', key)
             if m and f[key] in ('primary', 'alternative', 'part', 'ancillary'):
@@ -566,6 +625,7 @@ async def record_save(request: Request, wid: int):
             pid = search.to_int(f['primary'])
             c.execute("UPDATE work_files SET role='alternative' WHERE work_id=? AND role='primary' AND file_id<>?", (wid, pid))
             c.execute("UPDATE work_files SET role='primary' WHERE work_id=? AND file_id=?", (wid, pid))
+        reading.main_changed(c, wid, main)
         db.refresh_work_derived(c, wid)
         db.reindex(c, wid)
     after = dict(con.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone())
@@ -582,7 +642,7 @@ async def record_save(request: Request, wid: int):
 
 @app.post('/w/{wid}/lookup')
 async def record_lookup(request: Request, wid: int):
-    """Fill from reference: look up a DOI, ISBN or APA reference and return the fields found (nothing is saved)."""
+    """Fill from reference: look up a DOI, ISBN, EAN, ASIN or APA reference and return the fields found (nothing is saved)."""
     need_admin(request)
     w = get_work(request, wid)
     d = await request.json()
@@ -655,10 +715,12 @@ async def record_files(request: Request, wid: int):
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fr_id,)).fetchone()
             role = f.get('role') if f.get('role') in ('primary', 'alternative', 'part', 'ancillary') else 'alternative'
             with db.tx() as c:
+                main = reading.main_file(c, wid)
                 c.execute('DELETE FROM work_files WHERE file_id=?', (fr['id'],))
                 if role == 'primary':
                     c.execute("UPDATE work_files SET role='alternative' WHERE work_id=? AND role='primary'", (wid,))
                 c.execute('INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,?)', (wid, fr['id'], role))
+                reading.main_changed(c, wid, main)
                 files.fill_source(c, wid)
                 db.refresh_work_derived(c, wid); db.reindex(c, wid)
             audit(request, 'attach-file', f'work:{wid}', path)
@@ -673,6 +735,25 @@ async def record_files(request: Request, wid: int):
         msg = f'Failed: {e}'
     bust_nav()
     return RedirectResponse(f'/w/{wid}?edit=1&msg=' + quote(msg) + ('&err=1' if msg.startswith('Failed') or 'not renamed' in msg else ''), 303)
+
+
+@app.post('/w/{wid}/main')
+def record_main(request: Request, wid: int, file_id: int = Form(...)):
+    """Make another file of the record its main file (the arrow in the file list)."""
+    need_admin(request)
+    get_work(request, wid)
+    with db.tx() as c:
+        f = c.execute('SELECT f.path FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE wf.work_id=? AND wf.file_id=?', (wid, file_id)).fetchone()
+        if not f:
+            raise HTTPException(404, 'Not found')
+        main = reading.main_file(c, wid)
+        c.execute("UPDATE work_files SET role='alternative' WHERE work_id=? AND role='primary' AND file_id<>?", (wid, file_id))
+        c.execute("UPDATE work_files SET role='primary' WHERE work_id=? AND file_id=?", (wid, file_id))
+        reading.main_changed(c, wid, main)
+        db.refresh_work_derived(c, wid); db.reindex(c, wid)
+    audit(request, 'main-file', f'work:{wid}', f['path'])
+    bust_nav()
+    return RedirectResponse(f'/w/{wid}?msg=' + quote('Main file changed'), 303)
 
 
 @app.post('/w/{wid}/delete')
@@ -725,25 +806,27 @@ def serve_file(request: Request, fid: int, dl: int = 0, view: int = 0):
         raise HTTPException(404, 'Not found')
     if not p.exists() or not p.is_file():
         raise HTTPException(404, 'File not found on disk')
-    if view and not dl and f['filetype'] == 'html' and p.stat().st_size < 30_000_000:
-        return serve_html(request, p, fid)
+    if view and not dl and f['filetype'] in ('html', 'htm', 'txt') and p.stat().st_size < 30_000_000:
+        return serve_html(request, p, fid, f['filetype'] == 'txt')
     return _file_response(p, f, dl)
 
 
 # A saved page may fetch its styles, images, fonts and media from the web (https only), and nothing else: no scripts,
-# forms or frames, no access to this site or its cookies. Links open in a new tab.
-HTML_VIEW_CSP = ("sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src https: data:; "
+# forms or frames, no access to this site or its cookies. Links open in a new tab. The one script that runs is ours,
+# named by a random value in each response: it tells the reader how far down the page is (files.SCROLL_JS).
+HTML_VIEW_CSP = ("sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'nonce-{nonce}'; img-src https: data:; "
                  "style-src https: data: 'unsafe-inline'; font-src https: data:; media-src https: data:; "
                  "form-action 'none'; frame-ancestors 'self'; upgrade-insecure-requests")
 
 
-def serve_html(request, p, fid):
+def serve_html(request, p, fid, plain=False):
     row = db.get().execute("SELECT w.url FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=? AND wf.role='primary'", (fid,)).fetchone()
     proto = request.headers.get('x-forwarded-proto', '').split(',')[0].strip()
     own = f"{proto if proto in ('http', 'https') else request.url.scheme}://{request.headers.get('host', '')}/f/{fid}?view=1"
-    body = files.html_view(p, (row['url'] if row else '') or files.html_source(p), own)
+    nonce = secrets.token_urlsafe(18)
+    body = files.text_view(p, nonce) if plain else files.html_view(p, (row['url'] if row else '') or files.html_source(p), own, nonce)
     return Response(body, media_type='text/html; charset=utf-8', headers={
-        'Content-Security-Policy': HTML_VIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-cache'})
+        'Content-Security-Policy': HTML_VIEW_CSP.format(nonce=nonce), 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-cache'})
 
 
 def _file_response(p, f, dl, extra=None):
@@ -834,6 +917,38 @@ def cover(request: Request, fid: int):
     return Response(status_code=204)
 
 
+@app.get('/cover/r/{wid}')
+def own_cover(request: Request, wid: int):
+    """The cover image uploaded for a record."""
+    w = get_work(request, wid)
+    p = files.own_cover(w['cover']) if w['cover'] else None
+    return FileResponse(p, media_type='image/webp') if p and p.exists() else Response(status_code=204)
+
+
+@app.post('/w/{wid}/cover')
+async def cover_upload(request: Request, wid: int):
+    """Set the record's own cover (the body is the image), or go back to the file's cover (empty body). Saved at once."""
+    need_admin(request)
+    old = get_work(request, wid)['cover']
+    data = bytearray()
+    async for block in request.stream():
+        data += block
+        if len(data) > 20 * 1024 * 1024:
+            return JSONResponse({'error': 'Use an image under 20 MB'}, 413)
+    name = None
+    if data:
+        try:
+            name = await run_in_threadpool(files.save_own_cover, bytes(data))
+        except ValueError as e:
+            return JSONResponse({'error': str(e)}, 400)
+    with db.tx() as c:
+        c.execute('UPDATE works SET cover=? WHERE id=?', (name, wid))
+    files.drop_own_cover(old)
+    audit(request, 'cover', f'work:{wid}', 'uploaded' if name else 'removed')
+    jobs.trim()
+    return JSONResponse({'src': f'/cover/r/{wid}?v={name}' if name else None})
+
+
 @app.get('/read/{fid}', response_class=HTMLResponse)
 def reader(request: Request, fid: int):
     f = get_file(request, fid)
@@ -845,7 +960,10 @@ def reader(request: Request, fid: int):
         with db.tx() as c:
             c.execute('INSERT INTO reads(user_id,work_id,at) VALUES (?,?,?) ON CONFLICT(user_id,work_id) DO UPDATE SET at=excluded.at',
                       (request.state.user['id'], w['id'], auth.now()))
-    return tpl.TemplateResponse(request, 'reader.html', ctx(request, f=f, w=w, kind=kind))
+    resp = tpl.TemplateResponse(request, 'reader.html', ctx(request, f=f, w=w, kind=kind, pos=reading.of_file(request.state.user, fid)))
+    if kind == 'pdf':
+        resp.headers['Content-Security-Policy'] = CSP_PDF
+    return resp
 
 
 @app.get('/comic/{fid}/pages')

@@ -92,15 +92,18 @@ def tx():
 def init():
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     config.COVERS_DIR.mkdir(parents=True, exist_ok=True)
+    config.OWN_COVERS_DIR.mkdir(parents=True, exist_ok=True)
     config.CSV_DIR.mkdir(parents=True, exist_ok=True)
     config.STAGING_DIR.mkdir(parents=True, exist_ok=True)
     config.TMP_DIR.mkdir(parents=True, exist_ok=True)
     con = connect()
     con.executescript(SCHEMA)
+    from . import reading
+    con.executescript(reading.SCHEMA)
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
                               ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT'),
-                              ('works', 'url', 'TEXT'), ('works', 'summary', 'TEXT')]:
+                              ('works', 'url', 'TEXT'), ('works', 'summary', 'TEXT'), ('works', 'cover', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:
             con.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')

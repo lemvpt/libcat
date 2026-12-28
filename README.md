@@ -3,10 +3,11 @@
 A private website for the library. It lets you browse, search, read and edit the catalogue, and it runs as a single Docker container. It needs no web server in front: a Cloudflare tunnel route such as `libcat.example.com` → `http://localhost:8181` points straight at it.
 
 - **Stack:** Python 3.12, FastAPI, SQLite with FTS5 full-text search, server-rendered pages.
-- **Readers:** PDFs open in the browser's own viewer. EPUB, MOBI and AZW3 open in foliate-js. CBZ and CBR comics have their own page reader. Images, audio and text open directly.
+- **Readers:** PDFs open in a reader built on PDF.js. EPUB, MOBI and AZW3 open in foliate-js. CBZ and CBR comics have their own page reader. Images, audio and text open directly.
 - **Data:** everything the app keeps lives in `./data`:
   - `library.sqlite` is the database;
   - `covers/` holds cached thumbnails;
+  - `own-covers/` holds cover images uploaded in a record's edit view (*Upload cover*);
   - `csv/` holds a CSV copy of the catalogue, rewritten a few seconds after every change.
 - **Accounts:** local accounts with argon2 password hashes. There is no self sign-up. Every page and file request is checked against the session, except share links that an administrator makes for single files.
 
@@ -90,7 +91,7 @@ id -u rslsync; id -g rslsync           # or ask the Resilio user directly
 ```
 
 - That user needs read/write on the library tree and on `./data`.
-- **Lists of authors, themes and tags** sort alphabetically or by record count; authors also by date added, year published, your own recent reading and (administrators) recent share links. For that, the app keeps the last time each user opened each record in the reader (table `reads`), and nothing else about reading.
+- **Lists of authors, themes and tags** sort alphabetically or by record count; authors also by date added, year published, your own recent reading and (administrators) recent share links. For that, the app keeps the last time each user opened each record in the reader (table `reads`), besides the reading positions described under *Everyday use*.
 - **Settings › Diagnostics** probes each place: it creates, renames, reads and deletes a small hidden file in the library root, an area folder, `_BIN`, `data/`, `covers/` and `csv/`. It also reads a sample of 50 catalogued files.
 - If a probe fails, fix the ownership of that path, or the PUID/PGID, and reload the page.
 
@@ -120,7 +121,9 @@ Then open **Settings › Diagnostics**: the read/write/delete probes for the lib
 - **Records:**
   - View mode shows an APA 7 citation (click it to copy), plus each file's path relative to the library root.
   - Admins switch to **Edit** to change fields, themes and tags, rename files to the standard name, attach or detach files, send files to the BIN, or delete the record.
-- **Reading:** PDFs in the browser's viewer; EPUB, MOBI, AZW3 and FB2 in a reader with contents, text size, font, line spacing, one or two columns, page width, paged or scrolled layout, justification, tone (light, sepia, gray, dark, black) and brightness; CBZ/CBR comics page by page or as a scroll.
+- **Reading:** PDFs in a reader built on PDF.js, with contents, search and zoom (*Print view* opens the browser's own viewer); EPUB, MOBI, AZW3 and FB2 in a reader with contents, text size, font, line spacing, one or two columns, page width, paged or scrolled layout, justification, tone (light, sepia, gray, dark, black) and brightness; CBZ/CBR comics page by page or as a scroll.
+- **Reading positions:** each user's place in every PDF, book, comic, web page, text or audio file is kept on the server (table `progress`), so a file opens where they left it on any device. **Reading** in the side rail lists what they are reading, with *Mark as read*. The shared yearly login stores none of this.
+- **Main file:** the arrow beside another file of a record makes it the main file, the one the *Read* button opens. Everyone's reading progress in the old main file is discarded, after a warning.
 - **Export:** *Export or delete…* above a filtered list exports exactly those results. Settings › Export offers the full `works.csv` and `files.csv`. A copy is also kept up to date in `data/csv/`.
 - **Highlight colour:** each user picks their own on the Account page (default `#ff3c00`); darker and lighter shades are derived for the light and dark themes so text stays readable (`app/palette.py`).
 - **Settings:**
@@ -167,7 +170,7 @@ Each file is analysed in the background, one at a time:
 
 Imports are invisible to readers and left out of lists, counts, exports, author suggestions and share links. On the Imports page each row shows the proposed record, a confidence and the warnings, with **Approve**, **Edit** and **Reject**; a probable duplicate can instead be **added as another version** of the existing record. **Approve all** leaves out duplicates and analyses below 50 %. Approving moves the file into its subject folder (or its series' folder) under the standard name; rejecting moves it to `_BIN/rejected imports/`.
 
-**Fill from reference.** In a record's edit view (imports, records in review, records without DOI/ISBN), paste a DOI, an ISBN or an APA 7 reference and press *Look up*. The fields found are shown next to the current ones; *Fill empty fields* or *Replace ticked fields* fills the form, and nothing is saved until you press Save (or *Save and approve* for an import).
+**Fill from reference.** In a record's edit view (imports, records in review, records without DOI/ISBN), paste a DOI, an ISBN, an EAN (the number under the barcode), an ASIN (or the Amazon link) or an APA 7 reference and press *Look up*. A book's EAN is its ISBN; a magazine's (977…) gives its ISSN, looked up at Crossref and Wikidata; other products, such as comics, are looked up at UPCitemdb (free, about 100 lookups a day), which gives only a shop title. An ASIN of a printed book is its ISBN-10; those of Kindle and Audible editions (B0…) are looked up at Audible, Open Library and Goodreads, never at Amazon, and Goodreads gives only title and authors. The fields found are shown next to the current ones; *Fill empty fields* or *Replace ticked fields* fills the form, and nothing is saved until you press Save (or *Save and approve* for an import).
 
 **OCR for scans.** Settings › Maintenance › *Read scanned PDFs (OCR)* reads the first pages of PDFs without text, so they can be found by search. It takes about 10–20 seconds per file and does not change the files.
 
@@ -201,7 +204,7 @@ Everything is in `./data`. A consistent copy while the app is running:
 docker compose exec libcat python -c "import sqlite3; s=sqlite3.connect('/data/library.sqlite'); d=sqlite3.connect('/data/backup.sqlite'); s.backup(d)"
 ```
 
-Then copy `data/backup.sqlite` (plus `data/csv/` if you want the CSVs) somewhere safe. The `covers/` folder is a cache and is rebuilt on demand.
+Then copy `data/backup.sqlite` and `data/own-covers/` (plus `data/csv/` if you want the CSVs) somewhere safe. The `covers/` folder is a cache and is rebuilt on demand.
 
 ---
 

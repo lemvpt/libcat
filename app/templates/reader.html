@@ -7,10 +7,11 @@
 <meta name="robots" content="noindex, nofollow">
 <title>{{ w.title if w else f.name }} · {{ site }}</title>
 <script src="/static/theme.js"></script>
-{% include '_look.html' %}
+{% if kind == 'pdf' %}<link rel="stylesheet" href="/static/vendor/pdfjs/pdf_viewer.css?v={{ av }}">
+{% endif %}{% include '_look.html' %}
 </head>
 <body class="reader-page">
-<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ f.name }}">
+<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ f.name }}" data-size="{{ f.size or 0 }}"{% if not shared %} data-track="1" data-csrf="{{ csrf }}"{% if pos %} data-loc="{{ pos.loc }}" data-frac="{{ pos.frac }}"{% endif %}{% endif %}>
   <div class="reader-bar">
     <a href="{{ '/w/' ~ w.id if w else '/' }}" aria-label="Back to the record">←</a>
     <span class="t">{{ w.title if w else f.name }}</span>
@@ -28,11 +29,26 @@
       <button class="btn small ghost" type="button" id="fs-btn" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>
     </span>
     {% endif %}
+    {% if kind == 'pdf' %}
+    <span class="reader-tools" id="rtools" hidden>
+      <span class="joined"><button class="btn small ghost" type="button" id="z-out" aria-label="Zoom out" title="Zoom out">−</button><button class="btn small ghost" type="button" id="z-fit" title="Zoom: automatic, fit width or fit page">Auto</button><button class="btn small ghost" type="button" id="z-in" aria-label="Zoom in" title="Zoom in">+</button></span>
+      <button class="btn small ghost" type="button" id="toc-btn" aria-expanded="false" aria-controls="toc-panel">Contents</button>
+      <button class="btn small ghost" type="button" id="find-btn" aria-expanded="false" aria-controls="find-panel">Find</button>
+      <button class="btn small ghost" type="button" id="fs-btn" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>
+    </span>
+    <a class="btn small ghost" href="/f/{{ f.id }}" target="_blank" rel="noopener" title="Open in the browser's own viewer, for printing">Print view</a>
+    {% endif %}
     <a class="btn small ghost" href="/f/{{ f.id }}?dl=1">Download</a>
   </div>
   <div class="reader-stage" id="stage">
-    {% if kind == 'pdf' %}<iframe src="/f/{{ f.id }}" title="{{ f.name }}"></iframe>
-    {% elif kind == 'text' %}<iframe {% if f.filetype == 'html' %}class="web" src="/f/{{ f.id }}?view=1" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"{% else %}src="/f/{{ f.id }}" sandbox{% endif %} title="{{ f.name }}"></iframe>
+    {% if kind == 'pdf' %}
+    <div class="pdf-box" id="pdf-box" tabindex="0"><div class="pdfViewer"></div></div>
+    <nav class="reader-panel left" id="toc-panel" aria-label="Contents" hidden><h2 class="nav-g">Contents</h2><ol class="toc" id="toc"></ol></nav>
+    <div class="reader-panel pdf-find" id="find-panel" role="search" aria-label="Find in this document" hidden>
+      <form id="find-form" class="inline"><label class="sr-only" for="find-q">Find in this document</label><input id="find-q" type="search" placeholder="Find in this document" autocomplete="off">
+        <button class="btn small ghost" type="button" id="find-prev" aria-label="Previous match">‹</button><button class="btn small ghost" type="submit" aria-label="Next match">›</button></form>
+      <span class="faint num" id="find-n" role="status"></span></div>
+    {% elif kind == 'text' %}<iframe class="web" data-place src="/f/{{ f.id }}?view=1" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="{{ f.name }}"></iframe>
     {% elif kind == 'image' %}<img class="page" src="/f/{{ f.id }}" alt="{{ f.name }}">
     {% elif kind == 'audio' %}<audio controls preload="metadata" src="/f/{{ f.id }}"></audio>
     {% elif kind == 'book' %}
@@ -58,6 +74,8 @@
     {% endif %}
   </div>
 </div>
+<script src="/static/reader-track.js?v={{ av }}"></script>
+{% if kind == 'pdf' %}<script type="module" src="/static/reader-pdf.js?v={{ av }}"></script>{% endif %}
 {% if kind == 'book' %}<script type="module" src="/static/reader-book.js?v={{ av }}"></script>{% endif %}
 {% if kind == 'comic' %}<script src="/static/reader-comic.js?v={{ av }}"></script>{% endif %}
 </body>

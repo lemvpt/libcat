@@ -4,7 +4,7 @@ file at a time: file type, checksum and repeats, text (PDF text layer, OCR for s
 ISBN lookups, file-name conventions, series, themes, tags, subject area and whether the file looks personal.
 Approving moves the file into its subject folder under the standard name.
 
-Only DOIs and ISBNs (and a reference you paste into "Fill from reference") are sent outside, to Crossref,
+Only DOIs and ISBNs (and a reference, EAN or ASIN you paste into "Fill from reference") are sent outside, to Crossref,
 Open Library and Google Books, and for summaries (see summary.py) also to doi.org and the publisher's page it leads
 to, DataCite, OpenAlex and Europe PMC, with a generic User-Agent."""
 import hashlib, json, logging, os, re, shutil, subprocess, tempfile, threading, time, unicodedata
@@ -64,6 +64,22 @@ def isbn13(s):
         return s
     core = '978' + s[:9]
     return core + str((10 - sum(int(c) * (1 if i % 2 == 0 else 3) for i, c in enumerate(core)) % 10) % 10)
+
+
+def ean_ok(s):
+    """A barcode number (EAN-13, or UPC with 12 digits) as 13 digits, without its 2 or 5 digit supplement."""
+    s = re.sub(r'[\s-]', '', s or '')
+    if not s.isascii() or not s.isdigit():
+        return None
+    s = {12: '0' + s, 17: '0' + s[:12], 15: s[:13], 18: s[:13]}.get(len(s), s)
+    return s if len(s) == 13 and sum(int(c) * (1 if i % 2 == 0 else 3) for i, c in enumerate(s)) % 10 == 0 else None
+
+
+def ean_issn(ean):
+    """The ISSN inside a magazine's barcode (977...)."""
+    core = ean[3:10]
+    k = -sum(int(c) * (8 - i) for i, c in enumerate(core)) % 11
+    return f"{core[:4]}-{core[4:]}{'X' if k == 10 else k}"
 
 
 def find_dois(text):
@@ -179,6 +195,103 @@ def lookup_isbn(isbn):
     return None
 
 
+def lookup_issn(issn):
+    """A magazine or journal by ISSN: Crossref, then Wikidata."""
+    st, body = http_get(f'https://api.crossref.org/journals/{issn}')
+    m = json.loads(body or '{}').get('message') or {} if st == 200 else {}
+    if m.get('title'):
+        return {k: v for k, v in dict(title=m['title'], publisher=m.get('publisher')).items() if v}, 'Crossref'
+    api = 'https://www.wikidata.org/w/api.php?format=json&action='
+    st, body = http_get(f'{api}query&list=search&srlimit=1&srsearch=haswbstatement:P236={issn}')
+    hit = (json.loads(body or '{}').get('query', {}).get('search') or [{}])[0].get('title') if st == 200 else None
+    if hit:
+        st, body = http_get(f'{api}wbgetentities&props=labels&ids={hit}')
+        labels = (json.loads(body or '{}').get('entities', {}).get(hit) or {}).get('labels') or {} if st == 200 else {}
+        name = next((labels[k]['value'] for k in ('mul', 'en', 'pt', *labels) if k in labels), None)
+        if name:
+            return {'title': name}, 'Wikidata'
+    return None, ''
+
+
+def lookup_ean(ean):
+    """EAN -> (fields, source) or (None, reason). A book's EAN is its ISBN, a magazine's holds its ISSN; anything
+    else (comics, discs) and what those do not know is looked up as a product."""
+    what = f'EAN {ean}'
+    if isbn_ok(ean) and not ean.startswith('9790'):       # 979-0 is printed music
+        r = lookup_isbn(ean)
+        if r:
+            return r, f'Open Library / Google Books (ISBN {ean})'
+        what = f'ISBN {ean}'
+    elif ean.startswith('977'):
+        r, name = lookup_issn(ean_issn(ean))
+        if r:
+            return r, f'{name} (ISSN {ean_issn(ean)}, from the EAN)'
+        what += f' (ISSN {ean_issn(ean)})'
+    st, body = http_get(f'https://api.upcitemdb.com/prod/trial/lookup?upc={ean}', delay=1.0)
+    if st not in (200, 400, 404):
+        return None, f'{what} not found; the product database did not answer, try again later'
+    item = (json.loads(body or '{}').get('items') or [{}])[0] if st == 200 else {}
+    if item.get('title'):
+        r = {'title': item['title'].strip()}
+        if 'comic' in (item.get('category') or '').lower():
+            r['type'] = 'comic'
+        if isbn_ok(ean) and not ean.startswith('9790'):
+            r['isbn'] = ean
+        return r, f'UPCitemdb (EAN {ean}): a shop title, check it'
+    return None, f'{what} not found'
+
+
+ASIN = r'B\d[0-9A-Z]{8}'
+AMAZON_URL = re.compile(r'(?:amazon|audible)\.[a-z.]+/(?:\S*?/)?(' + ASIN + r'|\d{9}[\dX])(?=[/?#&\s]|$)')
+AUDIBLE = ('com', 'co.uk', 'fr', 'de', 'es')
+LANGS = {'english': 'en', 'portuguese': 'pt', 'spanish': 'es', 'french': 'fr', 'german': 'de', 'italian': 'it'}
+
+
+def lookup_asin(asin):
+    """Amazon's own number (Kindle and Audible editions; a printed book's is its ISBN-10) -> (fields, source) or (None, reason).
+    Amazon's pages refuse automated visits, so they are never asked."""
+    def ask(url):
+        st, body = http_get(url)
+        try:
+            return json.loads(body) if st == 200 else None
+        except ValueError:
+            return None
+
+    def audible(site):
+        p = (ask(f'https://api.audible.{site}/1.0/catalog/products/{asin}?response_groups=product_desc,contributors,'
+                 'product_attrs,product_extended_attrs') or {}).get('product') or {}
+        about = summary.plain(p.get('publisher_summary'))
+        return p.get('title') and dict(type='audiobook', title=p['title'], subtitle=p.get('subtitle'),
+            authors=[_person(a.get('name')) for a in p.get('authors') or []], year=_year(p.get('release_date')),
+            publisher=p.get('publisher_name'), language=LANGS.get((p.get('language') or '').lower()),
+            summary=about if summary.usable(about, 120) else '')
+
+    def openlibrary():
+        d = ((ask(f'https://openlibrary.org/search.json?q=id_amazon:{asin}&limit=1&fields=key,title,author_name,editions,'
+                  'editions.key,editions.title') or {}).get('docs') or [None])[0]
+        if not d:
+            return None
+        key = ((d.get('editions') or {}).get('docs') or [{}])[0].get('key', '')
+        ed = ask(f'https://openlibrary.org{key}.json') or {} if re.fullmatch(r'/books/OL\d+M', key) else {}
+        return dict(type='book', title=ed.get('title') or d.get('title'), subtitle=ed.get('subtitle'),
+                    authors=[_person(a) for a in d.get('author_name') or []], year=_year(ed.get('publish_date')),
+                    publisher=(ed.get('publishers') or [None])[0])
+
+    def goodreads():
+        d = ask(f'https://www.goodreads.com/book/auto_complete?format=json&q={asin}')
+        if not d:
+            return None
+        title, _, sub = (d[0].get('bookTitleBare') or d[0].get('title') or '').partition(': ')
+        return title and dict(type='book', title=title, subtitle=sub, authors=[_person((d[0].get('author') or {}).get('name'))])
+
+    for name, fn in (('Audible', lambda: audible(AUDIBLE[0])), ('Open Library', openlibrary), ('Goodreads', goodreads),
+                     *(('Audible', lambda s=s: audible(s)) for s in AUDIBLE[1:])):
+        r = fn()
+        if r:
+            return {k: v for k, v in r.items() if v and v != ['']}, f'{name} (ASIN {asin})'
+    return None, f'ASIN {asin} not found at Audible, Open Library or Goodreads'
+
+
 def match_score(meta, evidence):
     """Share of the candidate's title words found in the document's own text (and a bonus for an author)."""
     tw = set(words((meta.get('title') or '') + ' ' + (meta.get('subtitle') or '')))
@@ -234,7 +347,7 @@ def search_int(s):
 
 
 def lookup_reference(ref):
-    """DOI, ISBN or a pasted reference -> (fields, source) or (None, reason)."""
+    """DOI, ISBN, EAN, ASIN (or its Amazon link) or a pasted reference -> (fields, source) or (None, reason)."""
     ref = (ref or '').strip()
     if not ref:
         return None, 'nothing to look up'
@@ -242,12 +355,16 @@ def lookup_reference(ref):
     if dois:
         r = lookup_doi(dois[0])
         return (r, f'Crossref (DOI {dois[0]})') if r else (None, f'DOI {dois[0]} not found at Crossref')
-    bare = re.sub(r'[\s-]', '', ref)
-    v = isbn_ok(bare) if re.fullmatch(r'(?:ISBN:?)?[\dXx]{10,13}', bare, re.I) or re.fullmatch(r'[\dXx]{10,13}', bare) else None
-    v = v or (isbn_ok(re.sub(r'(?i)^isbn:?', '', bare)) if bare.lower().startswith('isbn') else None)
-    if v:
-        r = lookup_isbn(isbn13(v))
-        return (r, f'Open Library / Google Books (ISBN {isbn13(v)})') if r else (None, f'ISBN {isbn13(v)} not found')
+    link = AMAZON_URL.search(ref)
+    bare = link.group(1) if link else re.sub(r'[\s-]', '', ref)
+    asin = re.fullmatch(rf'(?:ASIN:?)?({ASIN})', bare.upper())
+    if asin:
+        return lookup_asin(asin.group(1))
+    code = re.sub(r'(?i)^(?:ISBN|EAN|GTIN|UPC|ASIN)(?:1[03](?=:|\d{12}|\d{9}[\dX]$))?:?', '', bare)
+    if re.fullmatch(r'\d{9}[\dXx]|\d{12,18}', code):
+        v = isbn_ok(code)
+        ean = isbn13(v) if v else ean_ok(code)
+        return lookup_ean(ean) if ean else (None, f'{code} is not a valid ISBN or EAN: check the digits')
     parsed = parse_apa(ref)
     st, body = http_get('https://api.crossref.org/works?rows=3&query.bibliographic=' + urllib.parse.quote(ref[:400]))
     if st == 200 and parsed.get('title'):
@@ -961,7 +1078,8 @@ def _drop_record(c, wid, keep_file_row, fid):
     c.execute('DELETE FROM work_themes WHERE work_id=?', (wid,))
     c.execute('DELETE FROM work_tags WHERE work_id=?', (wid,))
     c.execute('DELETE FROM works_fts WHERE rowid=?', (wid,))
-    sid = c.execute('SELECT series_id FROM works WHERE id=?', (wid,)).fetchone()
+    sid = c.execute('SELECT series_id, cover FROM works WHERE id=?', (wid,)).fetchone()
+    files.drop_own_cover(sid and sid[1])
     c.execute('DELETE FROM works WHERE id=?', (wid,))
     if sid and sid[0]:
         c.execute("DELETE FROM series WHERE id=? AND source='import' AND NOT EXISTS (SELECT 1 FROM works WHERE series_id=?)", (sid[0], sid[0]))

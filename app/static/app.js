@@ -157,7 +157,29 @@
   $$('[data-confirm-btn]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirmBtn)) e.preventDefault(); }));
 
   // confirmations: <form data-confirm="Question?">
-  $$('form[data-confirm]').forEach(f => f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
+  document.addEventListener('submit', e => { const q = e.target.dataset.confirm; if (q && !confirm(q)) e.preventDefault(); });
+  // edit view: changing the main file drops the reading progress in the old one, so ask first
+  $$('form[data-loss]').forEach(f => {
+    const main = () => new FormData(f).get('primary') + '|' + $$('select[name^=role]', f).filter(s => s.value === 'primary').map(s => s.name).join();
+    const was = main();
+    f.addEventListener('submit', e => { if (main() !== was && !confirm('Change the main file? ' + f.dataset.loss)) e.preventDefault(); });
+  });
+
+  // back from the reader (it opens in a new tab): show the new position
+  const live = '#rec-actions,.rows.reading,.side a[href="/reading"]';
+  if ($('#rec-actions,.rows.reading')) document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    try {
+      await new Promise(r => setTimeout(r, 400));                 // the reader saves as its tab is left
+      const r = await fetch(location.pathname, { credentials: 'same-origin' });
+      if (!r.ok) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const old = $$(live), now = $$(live, doc);
+      if (old.length === now.length) old.forEach((el, i) => { if (el.innerHTML !== now[i].innerHTML) el.innerHTML = now[i].innerHTML; });
+      const forms = $$('form[action$="/main"]', doc);
+      $$('form[action$="/main"]').forEach((f, i) => { if (forms[i]?.dataset.confirm) f.dataset.confirm = forms[i].dataset.confirm; });
+    } catch (e) {}
+  });
 
   // select-all for checkbox tables
   $$('[data-checkall]').forEach(cb => cb.addEventListener('change', () => $$(cb.dataset.checkall).forEach(x => x.checked = cb.checked)));
@@ -186,6 +208,40 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const postJSON = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-CSRF': csrfToken() }, body: JSON.stringify(body) });
+
+  // ---- Record edit view: upload a cover (saved at once, so other unsaved edits stay as they are)
+  const cov = $('.cover-tools');
+  if (cov) {
+    const pick = $('#cover-file'), up = $('#cover-up'), rm = $('#cover-rm'), msg = $('#cover-msg'), box = $('.rec-side .cover');
+    const say = (t, bad) => { msg.textContent = t; msg.hidden = !t; msg.classList.toggle('bad', !!bad); };
+    const show = src => {
+      const old = $('img', box); if (old) old.remove();
+      box.classList.toggle('none', !src);
+      if (!src) return;
+      const img = new Image(); img.alt = '';
+      img.onload = () => { if (!img.naturalWidth) box.classList.add('none'); };
+      img.src = src; box.prepend(img);
+    };
+    const send = async (body, done) => {
+      up.disabled = rm.disabled = true; say(body ? 'Uploading…' : '');
+      try {
+        const r = await fetch(cov.dataset.url, { method: 'POST', credentials: 'same-origin', body,
+          headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF': csrfToken() } });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) say(d.error || 'The upload failed', true);
+        else { show(d.src || cov.dataset.auto); rm.hidden = !d.src; say(done); }
+      } catch (err) { say('The upload failed', true); }
+      up.disabled = rm.disabled = false; pick.value = '';
+    };
+    up.addEventListener('click', () => pick.click());
+    pick.addEventListener('change', () => {
+      const f = pick.files[0];
+      if (!f) return;
+      if (f.size > 20 * 1024 * 1024) { say('Use an image under 20 MB', true); pick.value = ''; return; }
+      send(f, 'Cover saved');
+    });
+    rm.addEventListener('click', () => { up.focus(); send(null, 'Uploaded cover removed'); });
+  }
 
   // ---- Add files: drop area, uploads in pieces (each piece stays under proxy request limits)
   const drop = $('.drop');

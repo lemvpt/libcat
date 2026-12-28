@@ -397,8 +397,9 @@ if hf:
         csp = h.get('content-security-policy', '')
         check('web page view: original address added', '<base href="https://example.org/dir/page"' in page and 'integrity' not in page and 'http-equiv' not in page)
         check('web page view: jump links and lazy images', f"/f/{hf['id']}?view=1#part" in page and 'src="p.png"' in re.sub(r'data-src="p.png"', '', page))
-        check('web page view: sandboxed, no scripts', csp.startswith('sandbox') and 'allow-scripts' not in csp and 'allow-same-origin' not in csp
-              and "default-src 'none'" in csp and 'script-src' not in csp and h.get('referrer-policy') == 'no-referrer', csp)
+        nonce = (re.search(r"script-src 'nonce-([\w-]{16,})';", csp) or [None, None])[1]    # only our position script may run
+        check('web page view: sandboxed, only our script', nonce and page.count(nonce) == 1 and '<script>1</script>' in page and csp.startswith('sandbox') and 'allow-same-origin' not in csp
+              and "default-src 'none'" in csp and h.get('referrer-policy') == 'no-referrer', csp)
         check('web page download is untouched', '<base' not in req(f"/f/{hf['id']}?dl=1")[2])
         check('reader uses the web page view', f"/f/{hf['id']}?view=1" in req(f"/read/{hf['id']}")[2])
     finally:

@@ -1,0 +1,3 @@
+{# usage: include with pr (reading progress of a record or file, or none); num: also show the percentage #}
+{% if pr %}{% if pr.done %}<span class="read-mark" role="img" aria-label="Read" title="Read"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9"/><path d="M5.8 10.4l2.9 2.9 5.6-6.2"/></svg></span>
+{% else %}<span class="prog" role="img" aria-label="{{ pr.pct }}% read" title="{{ pr.pct }}% read"><i style="width:{{ pr.pct }}%"></i></span>{% if num %}<span class="prog-n num">{{ pr.pct }}%</span>{% endif %}{% endif %}{% endif %}

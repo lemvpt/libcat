@@ -6,6 +6,7 @@ LIBRARY_ROOT = Path(os.environ.get('LIBRARY_ROOT', '/library')).resolve()
 DATA_DIR = Path(os.environ.get('DATA_DIR', '/data')).resolve()
 DB_PATH = DATA_DIR / 'library.sqlite'
 COVERS_DIR = DATA_DIR / 'covers'
+OWN_COVERS_DIR = DATA_DIR / 'own-covers'                # cover images uploaded for a record (not a cache)
 CSV_DIR = DATA_DIR / 'csv'
 BIN_NAME = os.environ.get('BIN_NAME', '_BIN')          # folder inside the library for removed files
 IMPORT_NAME = os.environ.get('IMPORT_NAME', '_IMPORT')  # folder inside the library for files waiting to be imported
