@@ -28,9 +28,12 @@
     {% endif %}
     {% if primary and not editing and viewable.get(primary.filetype) %}
     <div class="actions" id="rec-actions">
-      {% set pr = progress.get(primary.id) %}
-      {% if pr %}<div class="rec-prog">{% if pr.done %}<form method="post" action="/progress/{{ primary.id }}/done"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="done" value="0"><input type="hidden" name="to" value="{{ w.id }}"><button class="unread" type="submit" title="Put back in the Reading list">{% include '_progress.html' %}<span>Read</span></button></form>
-        {% else %}{% with num=True %}{% include '_progress.html' %}{% endwith %}{% endif %}</div>{% endif %}
+      {% if not shared %}{% set st = 'unread' if not pr else 'read' if pr.done else 'reading' %}
+      <form class="status {{ st }}" method="post" action="/progress/{{ pr.file_id if pr else primary.id }}/done">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="{{ w.id }}"><input type="hidden" name="done" value="{{ 0 if st == 'read' else 1 }}">
+        {% if st == 'reading' %}<i class="fill" style="width:{{ pr.pct }}%"></i><span class="num" role="img" aria-label="{{ pr.pct }}% read">{{ pr.pct }}%</span><button type="submit">Mark as read</button>
+        {% else %}<button type="submit" title="{{ 'Mark as read' if st == 'unread' else 'Put back as being read' if pr.loc else 'Mark as unread' }}" aria-label="{{ 'Unread: mark as read' if st == 'unread' else 'Read: put back as being read' if pr.loc else 'Read: mark as unread' }}">{% include '_read_mark.html' %}{{ st|capitalize }}</button>{% endif %}
+      </form>{% endif %}
       <a class="btn" href="/read/{{ primary.id }}" target="_blank" rel="noopener">Read {{ primary.filetype|upper }}</a>
     </div>
     {% endif %}

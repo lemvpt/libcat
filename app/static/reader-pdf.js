@@ -30,14 +30,14 @@ function where() {
   while (n > 1 && pageDiv(n).offsetTop > y + 1) n--;
   while (n < viewer.pagesCount && pageDiv(n).offsetTop + pageDiv(n).offsetHeight <= y) n++;
   const el = pageDiv(n), max = box.scrollHeight - box.clientHeight;
-  return { loc: n + ':' + Math.max(0, (y - el.offsetTop) / el.offsetHeight).toFixed(4), frac: max > 8 ? y / max : NaN };
+  return { loc: n + ':' + Math.max(0, (y - el.offsetTop) / el.offsetHeight).toFixed(4), frac: max > 8 ? y / max : NaN, page: Math.max(n, viewer.currentPageNumber) };
 }
 function restore() {
   const [n, f] = place.start.loc.split(':').map(Number), el = pageDiv(n);
   if (el) box.scrollTop = el.offsetTop + (f || 0) * el.offsetHeight;
 }
 for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(t, () => { moved = true; }, { passive: true, capture: true });
-box.addEventListener('scroll', () => { if ((moved || !restoring) && viewer.pagesCount) { const w = where(); place.at(w.loc, w.frac); } }, { passive: true });
+box.addEventListener('scroll', () => { if ((moved || !restoring) && viewer.pagesCount) { const w = where(); place.at(w.loc, w.frac, w.page); } }, { passive: true });
 
 bus.on('pagesinit', () => {
   viewer.currentScaleValue = zoom;
@@ -45,7 +45,8 @@ bus.on('pagesinit', () => {
   show(1);
   $('rnav').hidden = false; $('rtools').hidden = false;
   if (place.start) restore();
-  const w = where(); place.at(w.loc, w.frac);
+  const w = where(); place.at(w.loc, w.frac, w.page);
+  place.opened(viewer.pagesCount);
 });
 bus.on('pagesloaded', () => {               // page sizes are only certain now
   if (place.start && !moved) restore();

@@ -12,7 +12,7 @@
   let pages = 0, cur = 0, scroll = false;
   const url = n => `/comic/${fid}/p/${n}`;
 
-  const mark = () => place.at(cur, pages > 1 ? cur / (pages - 1) : NaN);
+  const mark = () => place.at(cur, pages > 1 ? cur / (pages - 1) : NaN, cur + 1);
 
   function show(n) {
     cur = Math.max(0, Math.min(pages - 1, n));
@@ -54,7 +54,7 @@
     slider.max = pages - 1; nav.hidden = false;
     let saved = parseInt(place.start?.loc || '0', 10) || 0;
     try { if (place.on && !place.start) saved = parseInt(localStorage.getItem(key) || '0', 10) || 0; localStorage.removeItem(key); } catch (e) {}
-    show(saved);
+    show(saved); place.opened(pages);
     document.getElementById('prev').onclick = () => show(cur - 1);
     document.getElementById('next').onclick = () => show(cur + 1);
     slider.addEventListener('input', () => show(parseInt(slider.value, 10)));

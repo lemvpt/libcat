@@ -129,6 +129,17 @@ else:
 # the old address of the catalog
 check('old links lead to the catalog', rd.get('/?q=design&sort=year')[1] == '/all?q=design&sort=year')
 
+# authors: "Given Family" finds what "Family, Given" finds
+con = sqlite3.connect(dbp)
+name = con.execute("""SELECT j.value FROM works w JOIN json_each(w.authors) j WHERE w.visibility='public' AND j.value LIKE '%_, _%' AND j.value NOT LIKE '%"%'
+    GROUP BY 1 ORDER BY count(*) DESC LIMIT 1""").fetchone()[0]
+con.close()
+family, given = [x.strip() for x in name.split(',')][:2]
+found = lambda q: int(re.search(r'count num">([\d,]+)', rd.get('/all?' + urllib.parse.urlencode({'author': q}))[2] + 'count num">0').group(1).replace(',', ''))
+n = found(f'"{name}"')
+check('author search in either order', n > 0 and found(f'"{given} {family}"') >= n and found(f'{given} {family}') >= n, (n, found(f'"{given} {family}"')))
+check('with another word, and without the name', found(f'{family} "{given} {family}"') >= n and found(f'{family} -"{given} {family}"') == found(family) - found(f'"{given} {family}"'))
+
 admin.post('/settings/users', action='delete', id=uid)
 print('\n', f'{len(fails)} FAILED: {fails}' if fails else 'all passed')
 sys.exit(bool(fails))

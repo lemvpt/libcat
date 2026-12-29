@@ -101,6 +101,7 @@ function buildToc(items, ol, depth = 0) {
   }
 }
 
+const pageOf = d => d.location ? d.location.current + 1 : undefined;      // e-books have no pages: a stretch of about 1,500 characters
 async function open() {
   view = document.createElement('foliate-view');
   stage.prepend(view);
@@ -119,7 +120,7 @@ async function open() {
     const { fraction, tocItem } = e.detail;
     slider.value = Math.round((fraction || 0) * 1000);
     loc.textContent = Math.round((fraction || 0) * 100) + '%';
-    if (opened) place.at(e.detail.cfi || '', fraction || 0);
+    if (opened) place.at(e.detail.cfi || '', fraction || 0, pageOf(e.detail));
     document.querySelectorAll('#toc a').forEach(a => a.toggleAttribute('aria-current', !!tocItem && a.dataset.href === tocItem.href));
   });
   let saved = place.start?.loc || null;
@@ -127,7 +128,7 @@ async function open() {
   if (saved) await view.goTo(saved).catch(() => view.renderer.next());
   else await view.renderer.next();
   opened = true;
-  if (view.lastLocation) place.at(view.lastLocation.cfi || '', view.lastLocation.fraction || 0);
+  if (view.lastLocation) place.at(view.lastLocation.cfi || '', view.lastLocation.fraction || 0, pageOf(view.lastLocation));
   $('prev').onclick = () => view.goLeft();
   $('next').onclick = () => view.goRight();
   slider.addEventListener('change', () => view.goToFraction(slider.value / 1000));

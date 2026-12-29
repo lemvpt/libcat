@@ -15,7 +15,8 @@ SORTS = {
 
 def fts_query(text, column=None):
     """User text -> safe FTS5 MATCH expression. Words are ANDed, the last one is a prefix.
-    "quoted phrases" are kept together; a leading - excludes a word."""
+    "quoted phrases" are kept together; a leading - excludes a word. Names are stored as "Family, Given", so a quoted
+    name without a comma is looked up in that order too."""
     text = (text or '').strip()
     if not text:
         return None
@@ -27,12 +28,15 @@ def fts_query(text, column=None):
         if not t:
             continue
         term = '"' + t + '"'
+        names = t.split()
+        if column == 'people' and phrase and ',' not in t and 1 < len(names) < 9:
+            term = '(' + ' OR '.join('"' + ' '.join(names[i:] + names[:i]) + '"' for i in range(len(names))) + ')'
         (neg if (neg1 or neg2) else pos).append(term)
     if not pos:
         return None
-    if not parts[-1][1] and len(pos[-1]) > 4:   # last bare word: prefix search
+    if pos[-1][-1] == '"' and not parts[-1][1] and len(pos[-1]) > 4:   # last bare word: prefix search
         pos[-1] = pos[-1] + '*'
-    expr = ' '.join(pos) + ''.join(f' NOT {n}' for n in neg)
+    expr = ' AND '.join(pos) + ''.join(f' NOT {n}' for n in neg)
     return f'{{{column}}}: ({expr})' if column else expr
 
 

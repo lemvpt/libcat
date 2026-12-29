@@ -269,7 +269,7 @@ def fill_source(c, wid):
 
 # Runs inside a page shown in the reader. The page is sandboxed on its own origin, so it talks to the reader by message.
 SCROLL_JS = '''(()=>{let user=false,t=0,mine=0;const e=document.scrollingElement||document.documentElement,
-max=()=>e.scrollHeight-innerHeight,say=()=>{t=0;const m=max();if(m>8)parent.postMessage({ler:"at",frac:Math.min(1,Math.max(0,scrollY/m))},"*")};
+max=()=>e.scrollHeight-innerHeight,say=()=>{t=0;const m=max();if(m>8)parent.postMessage({ler:"at",frac:Math.min(1,Math.max(0,scrollY/m)),page:1+Math.floor(scrollY/innerHeight)},"*")};
 let want=0;const go=()=>{if(!user&&want){mine=Date.now();scrollTo({top:want*max(),behavior:"instant"})}};
 addEventListener("message",v=>{if(v.source===parent&&v.data&&v.data.ler==="go"){want=+v.data.frac||0;go()}});
 for(const n of["wheel","touchstart","pointerdown","keydown"])addEventListener(n,()=>{user=true},{passive:true,capture:true});

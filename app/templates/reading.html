@@ -2,19 +2,49 @@
 {% block title %}Reading · {{ site }}{% endblock %}
 {% block content %}
 {% set reading = True %}
+{% macro keep() %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="show" value="{{ show }}"><input type="hidden" name="sort" value="{{ sort }}">{% endmacro %}
 <header class="head"><h1>Reading</h1></header>
-{% if undo %}<form class="balloon" role="status" method="post" action="/progress/{{ marked }}/done"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="done" value="0">“{{ undo.title }}” marked as read. <button class="linkish" type="submit">Undo</button></form>{% endif %}
+{% if undo %}<form class="balloon" role="status" method="post" action="/reading">{{ keep() }}<input type="hidden" name="files" value="{{ marked }}">{% if undo.n == 1 %}“{{ undo.title }}”{% else %}{{ undo.n }} records{% endif %} marked as {{ 'read' if undo.read else 'unread' }}. <button class="linkish" name="action" value="undo">Undo</button></form>{% endif %}
+{% if some %}
+<div class="toolbar idx-tools rd-tools">
+  {% if rows %}<div class="nav-search idx-search" role="search">
+    <label class="sr-only" for="rd-q">Find in this list</label>
+    <input id="rd-q" type="search" placeholder="Find in this list" autocomplete="off" data-filter="#rd-list" data-filter-count="#rd-n">
+    <span class="icon-btn" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></span>
+  </div>{% endif %}
+  <span class="sp"></span>
+  {% if rows %}<span class="count num" id="rd-n" data-noun="record">{{ '{:,}'.format(rows|length) }} {{ 'record' if rows|length == 1 else 'records' }}</span>{% endif %}
+  <form class="auto inline" method="get" action="/reading">
+    <label for="show" class="sr-only">Show</label>
+    <select id="show" name="show">{% for k, lab in (('reading', 'Reading'), ('read', 'Read'), ('all', 'All')) %}<option value="{{ k }}" {% if k == show %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select>
+    <label for="sort" class="sr-only">Sort</label>
+    <select id="sort" name="sort">{% for k, lab in (('at', 'Last read'), ('progress', 'Progress')) %}<option value="{{ k }}" {% if k == sort %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select>
+    <button class="btn small ghost nav-apply" type="submit">Apply</button>
+  </form>
+</div>
+{% endif %}
 {% if rows %}
+<div id="rd-list">
 <ol class="rows reading">
   {% for w in rows %}{% set pr = progress[w.id] %}
-  <li><a class="row" href="/w/{{ w.id }}">
+  <li data-item><input class="rd-cb" type="checkbox" name="id" value="{{ w.id }}" form="rd-bulk" aria-label="Select {{ w.title }}">
+    <a class="row" href="/w/{{ w.id }}">
       {% include '_row.html' %}
     </a>
     <div class="rd">
-      <a class="rd-go" href="/read/{{ pr.file_id }}" target="_blank" rel="noopener" title="Continue reading">{% with num=True %}{% include '_progress.html' %}{% endwith %}</a>
-      <form method="post" action="/progress/{{ pr.file_id }}/done"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="done" value="1"><button class="icon-btn" type="submit" aria-label="Mark as read: {{ w.title }}" title="Mark as read"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.6"/><path d="M6.6 10.3l2.4 2.4 4.5-5"/></svg></button></form>
+      {% if pr.done %}<form method="post" action="/reading">{{ keep() }}<input type="hidden" name="files" value="{{ pr.file_id }}"><button class="icon-btn" name="action" value="undo" title="{{ 'Read. Put back as being read' if pr.loc else 'Read. Mark as unread' }}" aria-label="Read: {{ 'put back as being read' if pr.loc else 'mark as unread' }}: {{ w.title }}">{% include '_read_mark.html' %}</button></form>
+      {% else %}<a class="rd-go" href="/read/{{ pr.file_id }}" target="_blank" rel="noopener" title="Continue reading">{% with num=True %}{% include '_progress.html' %}{% endwith %}</a>
+      <form method="post" action="/reading">{{ keep() }}<input type="hidden" name="id" value="{{ w.id }}"><button class="icon-btn" name="action" value="read" aria-label="Mark as read: {{ w.title }}" title="Mark as read"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.6"/><path d="M6.6 10.3l2.4 2.4 4.5-5"/></svg></button></form>{% endif %}
     </div></li>
   {% endfor %}
 </ol>
-{% elif not undo %}<p class="balloon">Nothing here yet. Books and articles you start reading are listed here until you mark them as read.</p>{% endif %}
+<p class="balloon idx-none" hidden>No record matches.</p>
+</div>
+<form id="rd-bulk" class="rd-bulk" method="post" action="/reading">{{ keep() }}
+  <label class="check"><input type="checkbox" data-checkall=".rd-cb"><span id="rd-sel">Select all</span></label>
+  <span class="rd-acts">{% if show != 'read' %}<button class="btn small ghost" name="action" value="read">Mark as read</button>{% endif %}
+  <button class="btn small ghost" name="action" value="unread">Mark as unread</button></span>
+</form>
+{% elif some %}<p class="balloon">{{ 'Nothing marked as read yet.' if show == 'read' else 'You are not reading anything now.' }}</p>
+{% elif not undo %}<p class="balloon">Nothing here yet. Books and articles are listed here once you read past page 2.</p>{% endif %}
 {% endblock %}

@@ -174,9 +174,17 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .read-mark svg{display:block;width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .read-mark circle{fill:var(--accent)}
 .read-mark path{stroke:var(--on-accent);stroke-width:2}
-.reading > li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3);align-items:start;border-bottom:1px solid var(--hair)}
+.reading > li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:var(--s3);align-items:start;border-bottom:1px solid var(--hair)}
+.reading > li[hidden]{display:none}
 .reading .row{border-bottom:0}
-.rd{display:flex;align-items:center;gap:var(--s1);padding-top:calc(var(--s2) - 6px)}
+.rd-cb,.rd-bulk input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.rd-cb{margin-top:calc(var(--s2) + 3px)}
+.toolbar.rd-tools{max-width:none}
+.rd-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);min-height:var(--ctl-s);margin-top:var(--s3)}
+.rd-bulk .check{gap:var(--s3);font-size:14px;color:var(--muted);min-width:9em}
+.rd-acts{display:flex;gap:var(--s1)}
+.btn:disabled{opacity:.45;pointer-events:none}
+.rd{display:flex;align-items:center;justify-content:flex-end;gap:var(--s1);min-width:184px;padding-top:calc(var(--s2) - 6px)}
 .rd form{display:contents}
 .rd-go{display:flex;align-items:center;gap:var(--s1);min-height:36px;text-decoration:none}
 .rd-go .prog{width:96px}
@@ -258,11 +266,18 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .cover-tools .btn{width:100%}
 .cover-tools p{margin:0}
 .cover-tools .bad{color:var(--danger)}
-.rec-prog,.unread{display:flex;align-items:center;gap:var(--s1)}
-.rec-prog{min-height:24px}
-.rec-prog .prog{flex:1;width:auto}
-.unread{appearance:none;background:none;border:0;padding:4px 0;font:inherit;font-size:13px;color:var(--muted);cursor:pointer}
-.unread:hover{color:var(--accent)}
+/* reading status: an outline like the button below it, filled as far as the user has read */
+.status{position:relative;display:flex;align-items:stretch;justify-content:space-between;min-height:38px;border:1px solid var(--hair);border-radius:var(--r);overflow:hidden;font-size:13px}
+.status .fill{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--accent) 24%,var(--bg))}
+.status .num{position:relative;align-self:center;padding-left:12px;font-weight:600}
+.status button{position:relative;appearance:none;background:none;border:0;padding:0 12px;font:inherit;color:var(--fg);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:var(--s1)}
+.status:not(.reading) button{flex:1;font-weight:600}
+.status.unread button{color:var(--muted)}
+.status.unread .read-mark circle{fill:var(--faint)}
+.status.unread .read-mark path{stroke:var(--bg)}
+.status button:focus-visible{outline-offset:-3px}
+.status:not(.reading):hover{border-color:var(--accent)}
+.status.reading button:hover{text-decoration:underline;text-underline-offset:3px}
 .rec-head{border-left:1px solid var(--rule);padding-left:var(--s3)}
 .rec-head .label{display:block;margin-bottom:var(--s1)}
 .rec-head h1{font-size:clamp(29px,3.5vw,41px);font-weight:400;color:var(--fg);letter-spacing:-.01em;line-height:1.1}
@@ -446,11 +461,8 @@ legend{padding:0}
   .rec-head{order:2}
   .rec-head .by{margin-top:var(--s1)}
   .rec-head .subtitle{margin-top:4px}
-  .rec-side .actions{order:3;flex-direction:row;margin-top:0}
+  .rec-side .actions{order:3;margin-top:0;width:200px;max-width:100%}
   .rec-body{order:4;margin-top:calc(-1 * var(--s1));padding-left:0}
-  .rec-side .actions .btn{flex:0 1 160px;min-width:0}
-  .rec-side .actions{align-items:center;gap:var(--s2)}
-  .rec-prog{order:1;flex:0 1 200px}
   .rec-head{border-left:0;padding-left:0}
 }
 @media (max-width:900px){
@@ -484,9 +496,11 @@ legend{padding:0}
   .row .thumb{width:36px}
   .row .right{grid-column:2;flex-direction:row;align-items:center;justify-content:flex-start}
   .row .right .prog{margin-top:0}
-  .reading > li{grid-template-columns:minmax(0,1fr)}
+  .reading > li{grid-template-columns:auto minmax(0,1fr);column-gap:var(--s2)}
+  .reading .rd{grid-column:2}
+  .rd-bulk .check{gap:var(--s2)}
   .reading .row{padding-bottom:0}
-  .rd{padding:0 0 var(--s1) calc(36px + var(--s2))}
+  .rd{min-width:0;justify-content:flex-start;padding:0 0 var(--s1) calc(36px + var(--s2))}
   .rd-go{flex:1}.rd-go .prog{flex:1;width:auto}
   .grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--s3) var(--s2)}
   .pager{grid-template-columns:1fr 1fr}.pager .nums{grid-column:1 / -1;grid-row:1}

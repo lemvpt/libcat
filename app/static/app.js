@@ -82,10 +82,11 @@
     inp.addEventListener('input', () => {
       const q = inp.value.trim().toLowerCase();
       const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();   // accents don't matter
-      const fq = fold(q);
+      const words = fold(q).split(/[\s,;]+/).filter(Boolean);              // in any order: "Jesper Juul" finds "Juul, Jesper"
       let shown = 0;
       $$('label, [data-item]', list).forEach(l => {
-        l.hidden = fq && !fold(l.textContent + ' ' + [...l.querySelectorAll('input[type=text]')].map(i => i.value).join(' ')).includes(fq) && !l.querySelector('input:checked');
+        const text = words.length ? fold(l.textContent + ' ' + [...l.querySelectorAll('input[type=text]')].map(i => i.value).join(' ')) : '';
+        l.hidden = !words.every(w => text.includes(w)) && !l.querySelector('input:checked');
         if (!l.hidden) shown++;
       });
       $$('[data-group]', list).forEach(g => g.hidden = !$('[data-item]:not([hidden])', g));
@@ -171,18 +172,35 @@
     if (document.hidden) return;
     try {
       await new Promise(r => setTimeout(r, 400));                 // the reader saves as its tab is left
-      const r = await fetch(location.pathname, { credentials: 'same-origin' });
-      if (!r.ok) return;
+      const r = await fetch(location.pathname + location.search, { credentials: 'same-origin' });
+      if (!r.ok || $('.rd-cb:checked')) return;             // a selection in the list is not disturbed
       const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
       const old = $$(live), now = $$(live, doc);
       if (old.length === now.length) old.forEach((el, i) => { if (el.innerHTML !== now[i].innerHTML) el.innerHTML = now[i].innerHTML; });
+      $('#rd-q')?.dispatchEvent(new Event('input'));
       const forms = $$('form[action$="/main"]', doc);
       $$('form[action$="/main"]').forEach((f, i) => { if (forms[i]?.dataset.confirm) f.dataset.confirm = forms[i].dataset.confirm; });
     } catch (e) {}
   });
 
   // select-all for checkbox tables
-  $$('[data-checkall]').forEach(cb => cb.addEventListener('change', () => $$(cb.dataset.checkall).forEach(x => x.checked = cb.checked)));
+  $$('[data-checkall]').forEach(cb => cb.addEventListener('change', () => $$(cb.dataset.checkall).forEach(x => { if (!cb.checked || !x.closest('[hidden]')) x.checked = cb.checked; })));
+
+  // reading list: how many are selected; the actions wait for a selection
+  const bulk = $('#rd-bulk');
+  if (bulk) {
+    const all = $('[data-checkall]', bulk);
+    const upd = () => {
+      const n = $$('.rd-cb:checked').length, shown = $$('.rd-cb').filter(x => !x.closest('[hidden]')).length;
+      $('#rd-sel').textContent = n ? n + ' selected' : 'Select all';
+      $$('button', bulk).forEach(b => b.disabled = !n);
+      all.checked = n > 0 && n >= shown; all.indeterminate = n > 0 && n < shown;
+    };
+    document.addEventListener('change', e => { if (e.target === all || e.target.matches('.rd-cb')) upd(); });
+    $('#rd-q')?.addEventListener('input', () => setTimeout(upd));
+    addEventListener('pageshow', upd);
+    upd();
+  }
 
   // live status of background jobs (settings)
   const jobBox = $('#jobs');

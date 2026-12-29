@@ -4,29 +4,37 @@ window.place = (function () {
   const root = document.querySelector('.reader'), d = root.dataset;
   const on = d.track === '1';
   const start = on && d.loc ? { loc: d.loc, frac: Number(d.frac) || 0 } : null;
-  let first = null, last = null, sent = null, timer = 0, settled = 0;
+  let first = null, last = null, sent = null, timer = 0, settled = 0, begun = !!start;
 
+  const post = body => fetch('/progress/' + d.file, { method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF': d.csrf }, body: JSON.stringify(body) })
+    .then(r => { if (!r.ok) throw r.status; });
   function send() {
     clearTimeout(timer); timer = 0;
     if (!last || last === sent) return;
     const now = last; sent = now;
-    fetch('/progress/' + d.file, { method: 'POST', credentials: 'same-origin', keepalive: true,
-      headers: { 'Content-Type': 'application/json', 'X-CSRF': d.csrf }, body: JSON.stringify(now) })
-      .then(r => { if (!r.ok) throw r.status; }).catch(() => { if (sent === now) sent = null; });
+    post(now).catch(() => { if (sent === now) sent = null; });
   }
   // Opening a file is not reading it: nothing is saved until the position moves away from where it opened.
-  function at(loc, frac) {
+  // Nor are the first two pages: with a page number, reading begins on page 3 (or at the end of something shorter).
+  function at(loc, frac, page) {
     if (!on || !Number.isFinite(frac)) return;
     frac = Math.min(1, Math.max(0, frac));
     if (!settled) settled = Date.now() + 700;
     if (Date.now() < settled) { first = String(loc); return; }
     if (first !== null && String(loc) === first && !last) return;
-    last = { loc: String(loc), frac };
+    if (!begun && page <= 2 && frac < .995) return;
+    begun = true;
+    last = { loc: String(loc), frac, page };
     if (!timer) timer = setTimeout(send, 1500);
   }
   addEventListener('pagehide', send);
   document.addEventListener('visibilitychange', () => { if (document.hidden) send(); });
-  const api = { on, start, at };
+  // Something of one or two pages counts as read once it is open.
+  const opened = pages => { if (on && pages >= 1 && pages <= 2) post({ read: true }).catch(() => {}); };
+  const api = { on, start, at, opened };
+  const pic = document.querySelector('img.page');
+  if (pic) { if (pic.complete && pic.naturalWidth) opened(1); else pic.addEventListener('load', () => opened(1), { once: true }); }
 
   // web pages and text files: a script in the sandboxed page reports by message (files.SCROLL_JS)
   const web = document.querySelector('iframe[data-place]');
@@ -35,7 +43,7 @@ window.place = (function () {
     addEventListener('message', e => {
       if (e.source !== web.contentWindow || !e.data) return;
       if (e.data.ler === 'ready') go();
-      if (e.data.ler === 'at') { settled = 1; const f = Number(e.data.frac); at(f.toFixed(5), f); }
+      if (e.data.ler === 'at') { settled = 1; const f = Number(e.data.frac); at(f.toFixed(5), f, e.data.page); }
     });
     go();                                   // in case the page was ready before this script
   }

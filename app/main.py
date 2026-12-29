@@ -388,42 +388,78 @@ def browse(request: Request):
     return resp
 
 
+def _reading_opts(q):
+    """The reading list's own filter and order, out of the query or a form."""
+    show, sort = q.get('show'), q.get('sort')
+    return show if show in reading.SHOW else 'reading', sort if sort in reading.ORDER else 'at'
+
+
 @app.get('/reading', response_class=HTMLResponse)
-def reading_list(request: Request, marked: int = 0):
+def reading_list(request: Request, marked: str = ''):
     no_shared(request)
-    rows, progress = reading.current(request.state.user, is_admin(request))
+    user, admin = request.state.user, is_admin(request)
+    show, sort = _reading_opts(request.query_params)
+    rows, progress = reading.current(user, admin, show, sort)
     themes = dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes'))
-    undo = None
-    if marked:
-        p = reading.of_file(request.state.user, marked)
-        undo = db.get().execute('''SELECT w.title FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=?''', (marked,)).fetchone() if p and p['done'] else None
-    return tpl.TemplateResponse(request, 'reading.html', ctx(request, rows=rows, progress=progress, theme_labels=themes, undo=undo, marked=marked))
+    undo = reading.marked(user, [int(x) for x in marked.split(',') if x.isdigit()][:READING_UNDO]) if marked else None
+    return tpl.TemplateResponse(request, 'reading.html', ctx(request, rows=rows, progress=progress, theme_labels=themes, undo=undo, marked=marked,
+                                show=show, sort=sort, some=bool(rows) or reading.count(user, admin, 'p.done>=0') > 0))
+
+
+READING_UNDO = 500      # files named in the address of the page after a bulk action
+
+
+@app.post('/reading')
+async def reading_mark(request: Request):
+    """Mark records of the list as read or unread, or take the last mark back."""
+    no_shared(request)
+    form = await request.form()
+    user, action = request.state.user, form.get('action')
+    ints = lambda v: [int(x) for x in v if str(x).isdigit() and len(str(x)) < 16]
+    show, sort = _reading_opts(form)
+    back = {k: v for k, v, usual in (('show', show, 'reading'), ('sort', sort, 'at')) if v != usual}
+    if action == 'undo':
+        reading.undo(user, ints(str(form.get('files') or '').split(','))[:READING_UNDO])
+    elif action in ('read', 'unread'):
+        fids = reading.mark_works(user, is_admin(request), ints(form.getlist('id')), action == 'read')
+        if 0 < len(fids) <= READING_UNDO:
+            back['marked'] = ','.join(map(str, fids))
+    else:
+        raise HTTPException(400, 'Unknown action')
+    return RedirectResponse('/reading' + ('?' + urlencode(back, safe=',') if back else ''), 303)
 
 
 @app.post('/progress/{fid}')
 async def progress_save(request: Request, fid: int):
-    """The reader reports where the user is: {"loc": place in the file, "frac": 0–1}."""
+    """The reader reports where the user is: {"loc": place in the file, "frac": 0–1, "page": its number, if it has pages},
+    or {"read": true} on opening something of one or two pages."""
     no_shared(request)
     get_file(request, fid)
     try:
         d = await request.json()
+        if d.get('read') is True:
+            reading.mark_read(request.state.user, fid)
+            return Response(status_code=204)
         loc, frac = str(d.get('loc') or '')[:2000], float(d.get('frac'))
-    except (ValueError, TypeError, AttributeError):
+        page = None if d.get('page') is None else int(d['page'])
+    except (ValueError, TypeError, AttributeError, OverflowError):
         raise HTTPException(400, 'Not a reading position')
     if not 0 <= frac <= 1:
         raise HTTPException(400, 'Not a reading position')
-    reading.save(request.state.user, fid, loc, frac)
+    reading.save(request.state.user, fid, loc, frac, page)
     return Response(status_code=204)
 
 
 @app.post('/progress/{fid}/done')
-def progress_done(request: Request, fid: int, done: int = Form(...), to: str = Form('list')):
+def progress_done(request: Request, fid: int, done: int = Form(...), to: int = Form(...)):
+    """The status box on a record page."""
     no_shared(request)
     get_file(request, fid)
-    reading.mark(request.state.user, fid, bool(done))
-    if to.isdigit():
-        return RedirectResponse(f'/w/{to}', 303)
-    return RedirectResponse(f'/reading?marked={fid}' if done else '/reading', 303)
+    if done:
+        reading.mark_read(request.state.user, fid)
+    else:
+        reading.undo(request.state.user, [fid])
+    return RedirectResponse(f'/w/{to}', 303)
 
 
 @app.get('/search', response_class=HTMLResponse)
@@ -579,7 +615,7 @@ def record(request: Request, wid: int, edit: int = 0):
                      target_folder=importer.target_folder(con, w))
     return tpl.TemplateResponse(request, 'record.html', ctx(request, w=w, files=fl, themes=th, tags=tg, ref_text=ref_text,
                                 ref_html=ref_html, siblings=siblings, editing=editing, history=hist,
-                                progress={f['id']: reading.of_file(request.state.user, f['id']) for f in fl if f['role'] == 'primary'},
+                                pr=reading.of_works(request.state.user, [wid]).get(wid),
                                 loss=reading.loss(request.state.user, reading.main_file(con, wid)) if is_admin(request) else '',
                                 msg=request.query_params.get('msg'), **extra))
 
