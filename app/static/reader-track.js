@@ -57,3 +57,15 @@ window.place = (function () {
   }
   return api;
 })();
+
+// Sliders: the part before the handle is filled (app.css), also when a reader moves the handle itself.
+document.querySelectorAll('.reader input[type=range]').forEach(el => {
+  const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const paint = () => {
+    const min = Number(el.min) || 0, span = (Number(el.max) || 100) - min, f = span > 0 ? (get.call(el) - min) / span : 0;
+    el.style.setProperty('--v', `calc(8px + (100% - 16px) * ${f.toFixed(4)})`);      // the middle of the 16px handle
+  };
+  Object.defineProperty(el, 'value', { get() { return get.call(el); }, set(v) { set.call(el, v); paint(); } });
+  el.addEventListener('input', paint);
+  paint();
+});
