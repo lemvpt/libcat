@@ -1,0 +1,7 @@
+{# title, author, year and type below a cover: needs w #}
+<b>{{ w.title }}</b>
+<span class="meta">
+  <span>{{ authors_short(w) or '—' }}</span>
+  <span>{{ w.year or 'n.d.' }}{% if w.series_name %} · {{ w.series_name }}{% if w.series_index %} #{{ w.series_index|string|trim('#') }}{% endif %}{% endif %}</span>
+  <span class="pill">{{ w.primary_filetype or 'no file' }}{% if w.visibility == 'hidden' %} · <span class="hid">hidden</span>{% endif %}</span>
+</span>

@@ -8,8 +8,11 @@
   <div class="dash-h"><h2>Now reading</h2>{% if more %}<a class="linkish" href="/reading">See all {{ reading_n }}</a>{% endif %}</div>
   <ol class="grid dash-grid">
     {% for w in now %}{% set pr = progress[w.id] %}
-    <li>{% with reading=True %}{% include '_card.html' %}{% endwith %}
-      <a class="rd-go" href="/read/{{ pr.file_id }}" target="_blank" rel="noopener" title="Continue reading" aria-label="Continue reading {{ w.title }}, {{ pr.pct }}% read">{% with num=True %}{% include '_progress.html' %}{% endwith %}</a></li>
+    <li><div class="card">
+      <a href="/w/{{ w.id }}" tabindex="-1" aria-hidden="true">{% with cls='', pct=pr.pct %}{% include '_cover.html' %}{% endwith %}</a>
+      <a class="rd-bar" href="/read/{{ pr.file_id }}" target="_blank" rel="noopener" title="Continue reading" aria-label="Continue reading {{ w.title }}, {{ pr.pct }}% read"><span class="prog"><i style="width:{{ pr.pct }}%"></i></span></a>
+      <a class="card-text" href="/w/{{ w.id }}">{% include '_card_text.html' %}</a>
+    </div></li>
     {% endfor %}
   </ol>
 </section>
@@ -33,12 +36,12 @@
 <section class="dash">
   <div class="dash-h"><h2>To do</h2></div>
   <div class="stats todo">
-    {{ stat('/settings/catalog#folder', folder, 'To process in import folder') }}
-    {% if imports %}{{ stat('/settings/imports', imports, 'Imports to approve') }}{% endif %}
-    {{ stat('/settings/review', scount.review, 'In review queue') }}
-    {{ stat('/settings/missing', scount.missing, 'Missing files') }}
-    {{ stat('/settings/unlinked', scount.unlinked, 'Unlinked files') }}
-    {{ stat('/settings/bin', in_bin, 'Files in BIN') }}
+    {{ stat('/settings/catalog#folder', folder, 'To import') }}
+    {% if imports %}{{ stat('/settings/imports', imports, 'To approve') }}{% endif %}
+    {{ stat('/settings/review', scount.review, 'For review') }}
+    {{ stat('/settings/missing', scount.missing, 'Missing') }}
+    {{ stat('/settings/unlinked', scount.unlinked, 'Unlinked') }}
+    {{ stat('/settings/bin', in_bin, 'In Bin') }}
   </div>
 </section>
 
@@ -46,11 +49,11 @@
   <div class="dash-h"><h2>Overview</h2></div>
   <div class="stats mini">
     {{ stat('/all', stats.works, 'Records') }}
-    {{ stat('/all?vis=hidden', stats.hidden, 'Hidden records') }}
+    {{ stat('/all?vis=hidden', stats.hidden, 'Hidden') }}
     {{ stat('/folders', stats.files, 'Files') }}
-    {{ stat('/settings/authors', scount.authors, 'Author names to check') }}
+    {{ stat('/settings/authors', scount.authors, 'Dup. authors') }}
     {{ stat('/settings/users', stats.users, 'Users') }}
-    {{ stat('/settings/log?level=ERROR', scount.errors, 'Errors, last 7 days') }}
+    {{ stat('/settings/log?level=ERROR', scount.errors, 'Errors') }}
   </div>
 </section>
 {% endif %}

@@ -212,11 +212,16 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .dash-h h2{font-size:20px;font-weight:600}
 .dash-h .linkish{font-size:14px;white-space:nowrap}
 .dash .dash-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
-.dash-grid > li{display:flex;flex-direction:column;min-width:0}
-.dash-grid .rd-go{margin-top:auto}
-.dash-grid .rd-go .prog{flex:1;width:auto}
+/* being read: the bar right below the cover (leads to the reader), the figure on the cover on hover */
+.dash-grid .card a{text-decoration:none}
+.card-text{display:flex;flex-direction:column;gap:10px;min-width:0}
+.rd-bar{display:block;padding:6px 0 8px;margin:-10px 0 -8px}
+.rd-bar .prog{width:auto}
+.pct{position:absolute;left:0;bottom:0;padding:4px 8px;border-top-right-radius:var(--r);background:var(--accent-l);color:#fff;font-size:13px;font-weight:600;line-height:1.2;opacity:0;transition:opacity .15s}
+.card:hover .pct,.card:focus-within .pct{opacity:1}
 .dash .stats{grid-template-columns:repeat(6,minmax(0,1fr))}
 .dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}
+.stats.todo .n{font-size:52px}
 .stats .zero .n{color:var(--faint)}
 .stats.mini a{padding:12px var(--s2) 12px 0}
 .stats.mini .n{font-size:22px;font-weight:400;color:var(--fg)}

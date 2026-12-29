@@ -1,6 +1,7 @@
-{# usage: include with w (row with id, cover = uploaded image, cover_file) and cls #}
+{# usage: include with w (row with id, cover = uploaded image, cover_file) and cls; pct: reading progress, shown on hover #}
 {% set src = '/cover/r/%s?v=%s'|format(w.id, w.cover) if w.cover else '/cover/%s'|format(w.cover_file) if w.cover_file else '' %}
 <span class="cover {{ cls }}{% if not src %} none{% endif %}" aria-hidden="true">
   {% if src %}<img src="{{ src }}" alt="" loading="lazy" decoding="async">{% endif %}
   <span class="ph"><i>{{ (w.primary_filetype or '·')|upper }}</i><b>{{ w.title }}</b><span>{{ authors_short(w) }}</span></span>
+  {% if pct is defined %}<span class="pct num">{{ pct }}%</span>{% endif %}
 </span>

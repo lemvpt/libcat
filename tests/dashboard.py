@@ -82,9 +82,9 @@ put = lambda w, f, frac, at, done=0: write('INSERT OR REPLACE INTO progress(user
 for i, (w, f) in enumerate(books[:6]):
     put(w, f, .1 * (i + 1), f'2026-01-0{i + 1}T00:00:00')
 s = section(rd.get('/')[2], 'Now reading')
-cards = lambda t: [int(x) for x in re.findall(r'class="card" href="/w/(\d+)"', t)]
+cards = lambda t: [int(x) for x in re.findall(r'class="card-text" href="/w/(\d+)"', t)]
 check('six being read, latest first, no link', cards(s) == [w for w, _ in books[:6]][::-1] and 'See all' not in s, cards(s))
-check('progress leads to the reader', all(f'href="/read/{f}"' in s for _, f in books[:6]) and '60%' in s and s.count('class="prog"') == 6)
+check('progress leads to the reader', all(f'href="/read/{f}"' in s for _, f in books[:6]) and 'class="pct num">60%<' in s and s.count('class="prog"') == 6)
 put(*books[6], .9, '2026-02-01T00:00:00')
 s = section(rd.get('/')[2], 'Now reading')
 check('a seventh: still six, and a link to all', len(cards(s)) == 6 and cards(s)[0] == books[6][0] and 'href="/reading">See all 7' in s)
@@ -97,20 +97,20 @@ if hid:
 # administrator
 page = admin.get('/')[2]
 settings = admin.get('/settings')[2]
-for label, dash in (('Records', 'Records'), ('Need review', 'In review queue'), ('Hidden records',) * 2, ('Files',) * 2, ('Unlinked files',) * 2,
-                    ('Missing files',) * 2, ('Author names to check',) * 2, ('Users',) * 2, ('Errors, last 7 days',) * 2):
+for label, dash in (('Records', 'Records'), ('Need review', 'For review'), ('Hidden records', 'Hidden'), ('Files',) * 2, ('Unlinked files', 'Unlinked'),
+                    ('Missing files', 'Missing'), ('Author names to check', 'Dup. authors'), ('Users',) * 2, ('Errors, last 7 days', 'Errors')):
     check(f'{dash}: as in settings', stat(page, dash) == stat(settings, label) is not None, (stat(page, dash), stat(settings, label)))
 links = set(re.findall(r'href="([^"]+)"', section(page, 'To do') + section(page, 'Overview')))
 check(f'{len(links)} links open', all(admin.get(x)[0] == 200 for x in links))
-b0, i0 = stat(page, 'Files in BIN'), stat(page, 'To process in import folder')
+b0, i0 = stat(page, 'In Bin'), stat(page, 'To import')
 made = [os.path.join(lib, d, f'dash {tag}{x}') for d, x in (('_BIN/dash ' + tag, '.txt'), ('_IMPORT', '.txt'), ('_IMPORT', '.exe'))]
 for p in made:
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, 'w') as fh:
         fh.write(tag)
 page = admin.get('/')[2]
-check('BIN counted', stat(page, 'Files in BIN') == ('/settings/bin', b0[1] + 1), stat(page, 'Files in BIN'))
-check('import folder counted, types not accepted left out', stat(page, 'To process in import folder') == ('/settings/catalog#folder', i0[1] + 1))
+check('BIN counted', stat(page, 'In Bin') == ('/settings/bin', b0[1] + 1), stat(page, 'In Bin'))
+check('import folder counted, types not accepted left out', stat(page, 'To import') == ('/settings/catalog#folder', i0[1] + 1))
 check('link target exists', 'id="folder"' in admin.get('/settings/catalog')[2])
 for p in made:
     os.remove(p)
