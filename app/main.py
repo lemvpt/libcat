@@ -485,10 +485,10 @@ def authors_index(request: Request):
         LEFT JOIN (SELECT CAST(substr(target, 6) AS INTEGER) wid, max(at) at FROM audit WHERE action='share-create' GROUP BY 1) s ON s.wid=w.id
         WHERE trim(j.value) <> '' {vis} AND (?='' OR w.form=?) GROUP BY trim(j.value) COLLATE NOCASE''',
         (request.state.user['id'], form, form)).fetchall()
-    sorts = {**BY_NAME, 'added': ('Date added', 'added'), 'published': ('Recently published', 'published'),
-             'read': ('Recently read', 'read')}
+    sorts = {**BY_NAME, 'added': ('Added', 'added'), 'published': ('Published', 'published'),
+             'read': ('Read', 'read')}
     if admin:
-        sorts['shared'] = ('Recently shared', 'shared')
+        sorts['shared'] = ('Shared', 'shared')
     day = lambda k: lambda r: (str(r[k]) if r[k] else '')[:10]
     return _index_page(request, 'authors', 'Authors', 'author', rows, 'name',
                        lambda r: '/all?' + qs({}, author='"' + r['name'].replace('"', '') + '"', form=form or None), sorts,
@@ -976,7 +976,7 @@ def reader(request: Request, fid: int):
     kind = config.VIEWABLE.get((f['filetype'] or '').lower())
     if not kind:
         return RedirectResponse(f'/f/{fid}?dl=1', 303)
-    if w:                       # for "Recently read" in the authors list
+    if w:                       # for "Read" in the authors list
         with db.tx() as c:
             c.execute('INSERT INTO reads(user_id,work_id,at) VALUES (?,?,?) ON CONFLICT(user_id,work_id) DO UPDATE SET at=excluded.at',
                       (request.state.user['id'], w['id'], auth.now()))
