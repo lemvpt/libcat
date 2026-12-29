@@ -458,7 +458,7 @@ def progress_done(request: Request, fid: int, done: int = Form(...), to: int = F
     if done:
         reading.mark_read(request.state.user, fid)
     else:
-        reading.undo(request.state.user, [fid])
+        reading.forget(request.state.user, fid)
     return RedirectResponse(f'/w/{to}', 303)
 
 

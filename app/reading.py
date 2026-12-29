@@ -85,7 +85,15 @@ def mark_read(user, fid):
     """Also for a file that was never opened in the reader."""
     with db.tx() as c:
         c.execute('''INSERT INTO progress(user_id,file_id,loc,frac,done,at) VALUES (?,?,'',0,1,?)
-            ON CONFLICT(user_id,file_id) DO UPDATE SET done=1''', (user['id'], fid, auth.now()))
+            ON CONFLICT(user_id,file_id) DO UPDATE SET loc=CASE WHEN done<0 THEN '' ELSE loc END, frac=CASE WHEN done<0 THEN 0 ELSE frac END, done=1''',
+                  (user['id'], fid, auth.now()))
+
+
+def forget(user, fid):
+    """Back to unread, as if the record that has this file had never been opened."""
+    with db.tx() as c:
+        c.execute('''DELETE FROM progress WHERE user_id=? AND (file_id=? OR file_id IN
+            (SELECT b.file_id FROM work_files a JOIN work_files b ON b.work_id=a.work_id WHERE a.file_id=?))''', (user['id'], fid, fid))
 
 
 def undo(user, fids):

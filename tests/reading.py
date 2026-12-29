@@ -81,7 +81,11 @@ check('undo', prog(uid, main)['done'] == 0 and url.endswith('/reading') and row_
 c, page, url = rd.post(f'/progress/{main}/done', done='1', to=wid)
 check('record: mark as read, stay there', url.endswith(f'/w/{wid}') and status(rd) == 'read')
 rd.post(f'/progress/{main}/done', done='0', to=wid)
-check('record: back to where they were', status(rd) == 'reading' and prog(uid, main)['loc'] == '13:0')
+check('record: read to unread forgets the position', status(rd) == 'unread' and prog(uid, main) is None and 'data-loc' not in rd.get(f'/read/{main}')[1])
+save(rd, main, '13:0', .5)
+rd.post('/reading', action='unread', id=wid); rd.post(f'/progress/{main}/done', done='1', to=wid)
+check('unread, then read: no old position', status(rd) == 'read' and 'data-loc' not in rd.get(f'/read/{main}')[1])
+rd.post(f'/progress/{main}/done', done='0', to=wid); save(rd, main, '13:0', .5)
 
 # reading starts after page 2
 pages = lambda c, f, n, frac, loc=None: c.raw(f'/progress/{f}', json.dumps({'loc': loc or f'{n}:0', 'frac': frac, 'page': n}).encode())[0]

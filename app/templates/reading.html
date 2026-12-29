@@ -32,7 +32,7 @@
       {% include '_row.html' %}
     </a>
     <div class="rd">
-      {% if pr.done %}<form method="post" action="/reading">{{ keep() }}<input type="hidden" name="files" value="{{ pr.file_id }}"><button class="icon-btn" name="action" value="undo" title="{{ 'Read. Put back as being read' if pr.loc else 'Read. Mark as unread' }}" aria-label="Read: {{ 'put back as being read' if pr.loc else 'mark as unread' }}: {{ w.title }}">{% include '_read_mark.html' %}</button></form>
+      {% if pr.done %}<form method="post" action="/reading">{{ keep() }}<input type="hidden" name="id" value="{{ w.id }}"><button class="icon-btn" name="action" value="unread" title="Read. Mark as unread" aria-label="Read: mark as unread: {{ w.title }}">{% include '_read_mark.html' %}</button></form>
       {% else %}<a class="rd-go" href="/read/{{ pr.file_id }}" target="_blank" rel="noopener" title="Continue reading">{% with num=True %}{% include '_progress.html' %}{% endwith %}</a>
       <form method="post" action="/reading">{{ keep() }}<input type="hidden" name="id" value="{{ w.id }}"><button class="icon-btn" name="action" value="read" aria-label="Mark as read: {{ w.title }}" title="Mark as read"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.6"/><path d="M6.6 10.3l2.4 2.4 4.5-5"/></svg></button></form>{% endif %}
     </div></li>

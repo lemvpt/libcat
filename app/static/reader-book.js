@@ -44,6 +44,7 @@ const css = () => {
 };
 
 let view, opened = false;
+const dim = () => { if (view) view.style.filter = opts.bright < 100 ? `brightness(${opts.bright / 100})` : ''; $('bright-val').textContent = opts.bright + '%'; };
 function apply() {
   if (!view) return;
   const r = view.renderer;
@@ -54,7 +55,7 @@ function apply() {
   r.setStyles?.(css());
   const t = tone();
   stage.style.background = t ? t[0] : '';
-  view.style.filter = opts.bright < 100 ? `brightness(${opts.bright / 100})` : '';
+  dim();
   // controls reflect the options
   $('size-val').textContent = opts.size + '%';
   document.querySelectorAll('[data-opt][data-val]').forEach(b => b.setAttribute('aria-pressed', String(opts[b.dataset.opt]) === b.dataset.val));
@@ -83,7 +84,9 @@ $('opt-panel').addEventListener('click', e => {
   } else opts[b.dataset.opt] = b.dataset.val;
   save(); apply();
 });
-$('bright').addEventListener('input', e => { opts.bright = Number(e.target.value); save(); apply(); });
+// only the light changes while dragging: laying the chapter out again at every step (apply) made the handle lose the drag
+$('bright').addEventListener('input', e => { opts.bright = Number(e.target.value); dim(); });
+$('bright').addEventListener('change', save);
 $('opt-reset').onclick = () => { opts = { ...DEFAULTS }; save(); apply(); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => opts.tone === 'auto' && apply());
 
