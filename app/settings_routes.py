@@ -582,7 +582,12 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         q = (request.query_params.get('q') or '').strip()
         where, args = "w.needs_review=1 AND w.visibility<>'pending'", []
         if q:
-            where += ' AND (w.title LIKE ? OR w.authors LIKE ? OR f.path LIKE ?)'; args += [f'%{q}%'] * 3
+            # every field of the record and the path of its file, words in any order
+            words = search.fold(q).replace(',', ' ').replace(';', ' ').split()
+            paths = dict(con.execute("SELECT work_id, f.path FROM work_files JOIN files f ON f.id=file_id WHERE role='primary'"))
+            ids = [w['id'] for w, t in search.record_texts(con, True, 'w.needs_review=1')
+                   if all(x in t or x in search.fold(paths.get(w['id'], '')) for x in words)]
+            where += ' AND w.id IN (SELECT value FROM json_each(?))'; args.append(json.dumps(ids))
         total = con.execute(f"""SELECT count(*) FROM works w LEFT JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary'
             LEFT JOIN files f ON f.id=wf.file_id WHERE {where}""", args).fetchone()[0]
         rows = con.execute(f"""SELECT w.*, f.id fid, f.path fpath, f.filetype ftype FROM works w

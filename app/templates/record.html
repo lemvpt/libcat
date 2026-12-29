@@ -65,8 +65,7 @@
   </div>
   {% endif %}
   {% if not editing %}
-    <section aria-labelledby="h-cite">
-      <h2 class="label" id="h-cite">Reference</h2>
+    <section aria-label="Reference">
       <div class="citation" data-click="button" title="Click to copy the reference (APA 7)">
         <p id="ref">{{ ref_html|safe }}</p>
         <button class="icon-btn copy-btn" type="button" data-copy-text="{{ ref_text }}" aria-label="Copy citation (APA 7)" title="Copy citation (APA 7)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7"/></svg></button>

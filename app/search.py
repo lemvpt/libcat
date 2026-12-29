@@ -1,5 +1,5 @@
 """Turns request parameters into one SQL query over works (filters, full-text search, sorting, paging)."""
-import re
+import re, unicodedata
 from . import config, db
 
 MULTI = ('ft', 'theme', 'tag', 'area', 'type', 'lang')
@@ -182,3 +182,25 @@ def ids(params, is_admin):
     sql, args, csql, cargs, _, _ = build({**params, 'page': '1', 'per': '500'}, is_admin)
     base = csql.replace('SELECT count(*)', 'SELECT w.id', 1)
     return [r[0] for r in db.get().execute(base, cargs)]
+
+
+def fold(s):
+    """Lower case, without accents."""
+    s = s.lower()
+    return s if s.isascii() else ''.join(c for c in unicodedata.normalize('NFD', s) if not unicodedata.combining(c))
+
+
+def record_texts(con, is_admin, where='1', args=()):
+    """(record, everything in its fields as one folded text) for the search field of a list: not the text of the documents.
+    Notes only for administrators, as on the record page."""
+    label = {'themes': {r[0]: r[1] for r in con.execute('SELECT id, label FROM themes')},
+             'series': {r[0]: r[1] for r in con.execute('SELECT id, name FROM series')}, 'tags': {}}
+    for wid, name in con.execute('SELECT x.work_id, t.name FROM work_tags x JOIN tags t ON t.id=x.tag_id'):
+        label['tags'].setdefault(wid, []).append(name)
+    vis = "w.visibility<>'pending'" if is_admin else "w.visibility='public'"
+    for w in con.execute(f'SELECT w.* FROM works w WHERE {vis} AND {where}', args):
+        parts = [w['title'], w['subtitle'], *db.jl(w['authors']), w['publisher'], w['container'], w['year'], w['doi'], w['isbn'], w['citekey'], w['url'],
+                 w['form'], w['type'], w['language'], config.AREAS.get(w['area']), *db.jl(w['filetypes']), label['series'].get(w['series_id']),
+                 *(label['themes'].get(t, t) for t in db.jl(w['themes'])), *label['tags'].get(w['id'], ()), *db.jl(w['keywords']), w['summary'],
+                 w['notes'] if is_admin else None]
+        yield w, fold(' '.join(str(p) for p in parts if p))

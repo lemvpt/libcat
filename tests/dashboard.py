@@ -126,6 +126,47 @@ if y and ypw:
 else:
     print('skip yearly login (not set up here)')
 
+# search fields of the lists: any field of the records, not only what is shown
+import html, json, time, unicodedata
+fold = lambda t: ''.join(c for c in unicodedata.normalize('NFD', t.lower()) if not unicodedata.combining(c))
+find = lambda c, kind, q, form='': json.loads(c.get(f'/find/{kind}?' + urllib.parse.urlencode({'q': q, 'form': form}))[2])
+con = sqlite3.connect(dbp); con.row_factory = sqlite3.Row
+w = con.execute("""SELECT w.*, wf.file_id FROM works w JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary' WHERE w.visibility='public' AND w.authors LIKE '%, %'
+    AND w.doi<>'' AND w.summary<>'' AND w.themes LIKE '["%' LIMIT 1""").fetchone()
+theme = con.execute('SELECT t.label FROM themes t JOIN work_themes x ON x.theme_id=t.id WHERE x.work_id=?', (w['id'],)).fetchone()[0]
+con.close()
+first = json.loads(w['authors'])[0]
+put(w['id'], w['file_id'], .4, '2026-04-01T00:00:00')
+row = re.search(rf'<li data-item data-search="([^"]*)">(?:(?!</li>).)*?href="/w/{w["id"]}"', rd.get('/reading')[2], re.S)
+text = html.unescape(row.group(1)) if row else ''
+check('reading list: full names, DOI, summary, themes', all(fold(x) in text for x in (first, w['doi'], w['summary'][:60], theme)), text[:200])
+t0 = time.time()
+got = find(rd, 'authors', w['title'])
+check('authors by title', first.strip() in got, got[:5])
+check('answers within a second', time.time() - t0 < 1, time.time() - t0)
+check('themes by author', theme in find(rd, 'themes', ' '.join(reversed(first.split(',')))))
+check('nothing for nothing', find(rd, 'tags', '') == [] and find(rd, 'authors', 'zz' + tag) == [] and rd.get('/find/users?q=a')[0] == 404)
+note = 'note' + tag
+write("UPDATE works SET notes=coalesce(notes,'')||? WHERE id=?", note, w['id'])
+check('notes: administrators only', first.strip() in find(admin, 'authors', note) and find(rd, 'authors', note) == [] and note not in rd.get('/reading')[2])
+write("UPDATE works SET notes=replace(notes,?,'') WHERE id=?", note, w['id'])
+hidden = one("SELECT title, authors FROM works WHERE visibility='hidden' AND authors LIKE '[\"%' AND length(title)>12 LIMIT 1")
+if hidden:
+    check('hidden records: administrators only', find(rd, 'authors', hidden[0]) == [] and find(admin, 'authors', hidden[0]) != [])
+sr = lambda q='': re.findall(r'<tr data-item data-search="([^"]*)"><td><a href="/all\?series=(\d+)">.*?<td class="num">(\d+)</td><td class="faint">(\d*)(?:–(\d+))?</td>(?:<td class="faint nw">([\d-]*)</td>)?', rd.get('/series' + q)[2])
+base_order, desc = sr(), lambda v: v == sorted(v, reverse=True)
+check('series: note gone, all sorts', len(base_order) > 0 and 'Comic runs' not in rd.get('/series')[2] and all(sorted(x[1] for x in sr('?sort=' + k)) == sorted(x[1] for x in base_order) for k in ('count', 'added', 'published')))
+check('series: by records, added, published', desc([int(x[2]) for x in sr('?sort=count')]) and desc([x[5] for x in sr('?sort=added')]) and desc([x[4] or x[3] for x in sr('?sort=published')]))
+vol = one("SELECT series_id, title FROM works WHERE series_id IS NOT NULL AND visibility='public' LIMIT 1")
+check('series: found by a volume', all(p in next(html.unescape(x[0]) for x in base_order if x[1] == str(vol[0])) for p in fold(vol[1]).split()))
+
+# the review queue is filtered by any field too
+was = one('SELECT needs_review FROM works WHERE id=?', w['id'])[0]
+write('UPDATE works SET needs_review=1 WHERE id=?', w['id'])
+rv = lambda q: f'name="title_{w["id"]}"' in admin.get('/settings/review?' + urllib.parse.urlencode({'q': q}))[2]
+check('review queue: any field', rv(' '.join(reversed(first.split(',')))) and rv(w['doi']) and rv(theme) and not rv('zz' + tag))
+write('UPDATE works SET needs_review=? WHERE id=?', was, w['id'])
+
 # the old address of the catalog
 check('old links lead to the catalog', rd.get('/?q=design&sort=year')[1] == '/all?q=design&sort=year')
 

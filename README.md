@@ -91,6 +91,7 @@ id -u rslsync; id -g rslsync           # or ask the Resilio user directly
 ```
 
 - That user needs read/write on the library tree and on `./data`.
+- **Search fields of the lists** (*Reading*, series, authors, themes, tags) look at every field of the records, not at the text of the documents. Authors, themes and tags are found by name first; when no name matches, those of the matching records are shown.
 - **Lists of authors, themes and tags** sort alphabetically or by record count; authors also by date added, year published, your own recent reading and (administrators) recent share links. For that, the app keeps the last time each user opened each record in the reader (table `reads`), besides the reading positions described under *Everyday use*.
 - **Settings › Diagnostics** probes each place: it creates, renames, reads and deletes a small hidden file in the library root, an area folder, `_BIN`, `data/`, `covers/` and `csv/`. It also reads a sample of 50 catalogued files.
 - If a probe fails, fix the ownership of that path, or the PUID/PGID, and reload the page.

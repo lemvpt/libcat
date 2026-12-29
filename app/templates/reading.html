@@ -27,7 +27,7 @@
 <div id="rd-list">
 <ol class="rows reading">
   {% for w in rows %}{% set pr = progress[w.id] %}
-  <li data-item><input class="rd-cb" type="checkbox" name="id" value="{{ w.id }}" form="rd-bulk" aria-label="Select {{ w.title }}">
+  <li data-item data-search="{{ texts.get(w.id, '') }}"><input class="rd-cb" type="checkbox" name="id" value="{{ w.id }}" form="rd-bulk" aria-label="Select {{ w.title }}">
     <a class="row" href="/w/{{ w.id }}">
       {% include '_row.html' %}
     </a>

@@ -78,21 +78,40 @@
 
   // filter long checklists by typing
   $$('[data-filter]').forEach(inp => {
-    const list = $(inp.dataset.filter);
+    const list = $(inp.dataset.filter), none = $('.idx-none', list), via = $('.idx-via', list);
+    let turn = 0;
     inp.addEventListener('input', () => {
       const q = inp.value.trim().toLowerCase();
       const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();   // accents don't matter
       const words = fold(q).split(/[\s,;]+/).filter(Boolean);              // in any order: "Jesper Juul" finds "Juul, Jesper"
       let shown = 0;
       $$('label, [data-item]', list).forEach(l => {
-        const text = words.length ? fold(l.textContent + ' ' + [...l.querySelectorAll('input[type=text]')].map(i => i.value).join(' ')) : '';
+        const text = words.length ? fold(l.textContent + ' ' + (l.dataset.search || '') + ' ' + [...l.querySelectorAll('input[type=text]')].map(i => i.value).join(' ')) : '';
         l.hidden = !words.every(w => text.includes(w)) && !l.querySelector('input:checked');
         if (!l.hidden) shown++;
       });
-      $$('[data-group]', list).forEach(g => g.hidden = !$('[data-item]:not([hidden])', g));
-      const none = $('.idx-none', list); if (none) none.hidden = shown > 0;
-      const cnt = inp.dataset.filterCount && $(inp.dataset.filterCount);
-      if (cnt) { const noun = cnt.dataset.noun; cnt.textContent = shown.toLocaleString('en') + ' ' + (shown === 1 ? noun : noun + 's'); }
+      const show = () => {
+        $$('[data-group]', list).forEach(g => g.hidden = !$('[data-item]:not([hidden])', g));
+        if (none) none.hidden = shown > 0;
+        const cnt = inp.dataset.filterCount && $(inp.dataset.filterCount);
+        if (cnt) { const noun = cnt.dataset.noun; cnt.textContent = shown.toLocaleString('en') + ' ' + (shown === 1 ? noun : cnt.dataset.nouns || noun + 's'); }
+      };
+      show();
+      // authors, themes, tags: when no name matches, those of the records that do
+      const mine = ++turn;
+      if (via) via.hidden = true;
+      if (shown || !inp.dataset.find || words.join('').length < 3) return;
+      none.hidden = true;
+      setTimeout(async () => {
+        if (mine !== turn) return;
+        let names = [];
+        try { const r = await fetch(inp.dataset.find + encodeURIComponent(q), { credentials: 'same-origin' }); if (r.ok) names = await r.json(); } catch (e) {}
+        if (mine !== turn) return;
+        const set = new Set(names.map(fold));
+        $$('[data-item]', list).forEach(l => { l.hidden = !set.has(fold($('a > span', l).textContent)); if (!l.hidden) shown++; });
+        via.hidden = !shown;
+        show();
+      }, 250);
     });
   });
 

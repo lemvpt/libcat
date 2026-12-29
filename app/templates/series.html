@@ -1,10 +1,28 @@
 {% extends 'base.html' %}
 {% block title %}Series · {{ site }}{% endblock %}
 {% block content %}
-<header class="head"><h1>Series &amp; collections</h1><p>{{ series|length }} series and collections</p>
-  <p>Comic runs, novel cycles, multi-volume sets and proceedings. Each series counts as one title in theme counts.</p></header>
+<header class="head"><h1>Series &amp; collections</h1></header>
+{% if series %}
+<div class="toolbar idx-tools rd-tools">
+  <div class="nav-search idx-search" role="search">
+    <label class="sr-only" for="sr-q">Find series</label>
+    <input id="sr-q" type="search" placeholder="Find series" autocomplete="off" data-filter="#sr-list" data-filter-count="#sr-n">
+    <span class="icon-btn" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></span>
+  </div>
+  <span class="sp"></span>
+  <span class="count num" id="sr-n" data-noun="series" data-nouns="series">{{ series|length }} series</span>
+  <form class="auto inline" method="get" action="/series">
+    <label for="sort" class="sr-only">Sort</label>
+    <select id="sort" name="sort">{% for k, lab in sorts %}<option value="{{ k }}" {% if k == sort %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select>
+    <button class="btn small ghost nav-apply" type="submit">Apply</button>
+  </form>
+</div>
+<div id="sr-list">
 <div class="tbl-wrap"><table class="tbl">
-  <thead><tr><th>Series</th><th>Kind</th><th class="num">Records</th><th>Years</th></tr></thead>
-  <tbody>{% for s in series %}<tr><td><a href="/all?series={{ s.id }}">{{ s.name }}</a></td><td class="faint">{{ s.kind }}</td><td class="num">{{ s.n }}</td><td class="faint">{{ s.y1 or '' }}{% if s.y2 and s.y2 != s.y1 %}–{{ s.y2 }}{% endif %}</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Series</th><th>Kind</th><th class="num">Records</th><th>Years</th>{% if sort == 'added' %}<th>Added</th>{% endif %}</tr></thead>
+  <tbody>{% for s in series %}<tr data-item data-search="{{ texts.get(s.id, '') }}"><td><a href="/all?series={{ s.id }}">{{ s.name }}</a></td><td class="faint">{{ s.kind }}</td><td class="num">{{ s.n }}</td><td class="faint">{{ s.y1 or '' }}{% if s.y2 and s.y2 != s.y1 %}–{{ s.y2 }}{% endif %}</td>{% if sort == 'added' %}<td class="faint nw">{{ (s.added or '')[:10] }}</td>{% endif %}</tr>{% endfor %}</tbody>
 </table></div>
+<p class="balloon idx-none" hidden>No series matches.</p>
+</div>
+{% else %}<p class="balloon">No series yet.</p>{% endif %}
 {% endblock %}

@@ -403,6 +403,7 @@ def reading_list(request: Request, marked: str = ''):
     themes = dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes'))
     undo = reading.marked(user, [int(x) for x in marked.split(',') if x.isdigit()][:READING_UNDO]) if marked else None
     return tpl.TemplateResponse(request, 'reading.html', ctx(request, rows=rows, progress=progress, theme_labels=themes, undo=undo, marked=marked,
+                                texts={w['id']: t for w, t in search.record_texts(db.get(), admin, 'w.id IN (SELECT value FROM json_each(?))', (json.dumps([r['id'] for r in rows]),))},
                                 show=show, sort=sort, some=bool(rows) or reading.count(user, admin, 'p.done>=0') > 0))
 
 
@@ -473,23 +474,53 @@ def advanced(request: Request):
 
 @app.get('/series', response_class=HTMLResponse)
 def series_list(request: Request):
-    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
-    rows = db.get().execute(f'''SELECT s.*, count(w.id) n, min(w.year) y1, max(w.year) y2 FROM series s
-        JOIN works w ON w.series_id=s.id WHERE 1 {vis} GROUP BY s.id ORDER BY s.name COLLATE NOCASE''').fetchall()
-    return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows))
+    admin = is_admin(request)
+    vis = "AND w.visibility<>'pending'" if admin else "AND w.visibility='public'"
+    con = db.get()
+    rows = con.execute(f'''SELECT s.*, count(w.id) n, min(w.year) y1, max(w.year) y2, max(w.date_added) added FROM series s
+        JOIN works w ON w.series_id=s.id WHERE 1 {vis} GROUP BY s.id''').fetchall()
+    rows, sort = _sorted(rows, 'name', SERIES_SORTS, request.query_params.get('sort'))
+    texts = {}      # what the search field looks at: every field of the records in a series
+    for w, t in search.record_texts(con, admin, 'w.series_id IS NOT NULL'):
+        texts.setdefault(w['series_id'], []).append(t)
+    return tpl.TemplateResponse(request, 'series.html', ctx(request, series=rows, sort=sort, sorts=[(k, v[0]) for k, v in SERIES_SORTS.items()],
+                                texts={k: ' '.join(dict.fromkeys(' '.join(v).split())) for k, v in texts.items()}))
 
 
-def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=None, group=None, form=''):
-    """The authors, themes and tags lists. `sorts` maps ?sort= to (label, key of the row or None for A–Z); newest or
-    largest first, names without a value last. `extra` maps a sort to the text shown next to the record count.
-    `form` is the fiction / non-fiction filter in use; the rows passed in are already filtered by it."""
-    sort = request.query_params.get('sort')
+def _sorted(rows, name, sorts, sort):
+    """Rows of a list page in the order asked for, and that order: by name, or newest / largest first with empty ones last."""
     sort = sort if sort in sorts else 'name'
     fold = lambda r: unicodedata.normalize('NFKD', r[name]).encode('ascii', 'ignore').decode().lower().lstrip(" '\"(")
     rows = sorted(rows, key=fold)
     col = sorts[sort][1]
     if col:
         rows = sorted([r for r in rows if r[col]], key=lambda r: r[col], reverse=True) + [r for r in rows if not r[col]]
+    return rows, sort
+
+
+@app.get('/find/{kind}')
+def find_by_record(request: Request, kind: str, q: str = '', form: str = ''):
+    """The authors, themes or tags of the records that match: for the search field of those lists, when no name matches."""
+    words = search.fold(q[:200]).replace(',', ' ').replace(';', ' ').split()
+    if kind not in ('authors', 'themes', 'tags'):
+        raise HTTPException(404)
+    if not words:
+        return []
+    con, names = db.get(), set()
+    where, args = ('w.form=?', (form,)) if form in config.FORMS else ('1', ())
+    hits = [w for w, t in search.record_texts(con, is_admin(request), where, args) if all(x in t for x in words)]
+    if kind == 'authors':
+        return sorted({a.strip() for w in hits for a in jl(w['authors'])})
+    sql = ('SELECT DISTINCT t.label FROM themes t JOIN work_themes x ON x.theme_id=t.id' if kind == 'themes'
+           else 'SELECT DISTINCT t.name FROM tags t JOIN work_tags x ON x.tag_id=t.id')
+    return [r[0] for r in con.execute(sql + ' WHERE x.work_id IN (SELECT value FROM json_each(?))', (json.dumps([w['id'] for w in hits]),))]
+
+
+def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=None, group=None, form=''):
+    """The authors, themes and tags lists. `sorts` maps ?sort= to (label, key of the row or None for A–Z); newest or
+    largest first, names without a value last. `extra` maps a sort to the text shown next to the record count.
+    `form` is the fiction / non-fiction filter in use; the rows passed in are already filtered by it."""
+    rows, sort = _sorted(rows, name, sorts, request.query_params.get('sort'))
     show = (extra or {}).get(sort, lambda r: '')
     item = lambda r: (r[name], r['n'], href(r), show(r))
     groups = [(label, [item(r) for r in rows if test(r)]) for label, test in group] if group else None
@@ -499,6 +530,7 @@ def _index_page(request, kind, heading, noun, rows, name, href, sorts, extra=Non
 
 
 BY_NAME = {'name': ('A-Z', None), 'count': ('Records', 'n')}
+SERIES_SORTS = {**BY_NAME, 'added': ('Added', 'added'), 'published': ('Published', 'y2')}
 
 
 def _form_filter(request):

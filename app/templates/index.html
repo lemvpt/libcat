@@ -7,7 +7,7 @@
 <div class="toolbar idx-tools">
   <div class="nav-search idx-search" role="search">
     <label class="sr-only" for="idx-q">Find {{ noun }}</label>
-    <input id="idx-q" type="search" placeholder="Find {{ noun }}" autocomplete="off" data-filter="#idx-list" data-filter-count="#idx-n" autofocus>
+    <input id="idx-q" type="search" placeholder="Find {{ noun }}" autocomplete="off" data-filter="#idx-list" data-filter-count="#idx-n" data-find="/find/{{ kind }}?form={{ form }}&amp;q=" autofocus>
     <span class="icon-btn" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8.5" cy="8.5" r="5.5"/><line x1="12.5" y1="12.5" x2="17" y2="17"/></svg></span>
   </div>
   <span class="sp"></span>
@@ -26,6 +26,7 @@
 
 {% if items %}
 <div id="idx-list" class="idx">
+  <p class="balloon idx-via" role="status" hidden>No {{ noun }} has this name. These are the {{ noun }}s of the records that match.</p>
   {% if groups %}
     {% for label, g in groups %}
     <section class="idx-group" data-group>
