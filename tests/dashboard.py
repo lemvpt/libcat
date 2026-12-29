@@ -122,6 +122,8 @@ if y and ypw:
     sh = Client(y[0], ypw[0])
     page = sh.get('/')[2]
     check('yearly login starts at Everything', sh.first == '/all' and sh.get('/')[1] == '/all' and '<h1>Everything</h1>' in page, sh.first)
+    check('yearly login: no Folders', 'href="/folders"' not in page and sh.get('/folders')[0] == 403 and sh.get('/folders?path=x')[0] == 403)
+    check('reader keeps Folders', 'href="/folders"' in rd.get('/all')[2] and rd.get('/folders')[0] == 200)
     check('yearly login: no Dashboard entry', '>Dashboard<' not in page and re.search(r'href="/all" aria-current="page"', page) is not None)
 else:
     print('skip yearly login (not set up here)')

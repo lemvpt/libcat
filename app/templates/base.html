@@ -42,7 +42,7 @@
         <li><a href="/themes" {% if path == '/themes' %}aria-current="page"{% endif %}><span>Themes</span><span class="n">{{ c.themes }}</span></a></li>
         <li><a href="/tags" {% if path == '/tags' %}aria-current="page"{% endif %}><span>Tags</span><span class="n">{{ c.tags }}</span></a></li>
         <li><a href="/series" {% if path == '/series' %}aria-current="page"{% endif %}><span>Series &amp; collections</span><span class="n">{{ c.series }}</span></a></li>
-        <li><a href="/folders" {% if path == '/folders' %}aria-current="page"{% endif %}><span>Folders</span></a></li>
+        {% if not shared %}<li><a href="/folders" {% if path == '/folders' %}aria-current="page"{% endif %}><span>Folders</span></a></li>{% endif %}
         <li><a href="/all?sort=added" {% if p.sort == 'added' and path == '/all' %}aria-current="page"{% endif %}><span>Recently added</span></a></li>
         {% if not shared %}<li><a href="/reading" {% if path == '/reading' %}aria-current="page"{% endif %}><span>Reading</span>{% if reading_n %}<span class="n">{{ reading_n }}</span>{% endif %}</a></li>{% endif %}
       </ul>

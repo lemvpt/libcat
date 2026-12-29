@@ -587,6 +587,7 @@ def tags_index(request: Request):
 
 @app.get('/folders', response_class=HTMLResponse)
 def folders(request: Request, path: str = ''):
+    no_shared(request)
     path = path.strip('/')
     con = db.get()
     vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
