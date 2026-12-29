@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
-<title>{{ w.title if w else f.name }} · {{ site }}</title>
+{% set fname = (w.title if w else 'File') ~ '.' ~ f.filetype if shared else f.name %}{# the shared yearly login doesn't see file names #}
+<title>{{ w.title if w else fname }} · {{ site }}</title>
 <script src="/static/theme.js"></script>
 {% if kind == 'pdf' %}<link rel="stylesheet" href="/static/vendor/pdfjs/pdf_viewer.css?v={{ av }}">
 {% endif %}{% include '_look.html' %}
 </head>
 <body class="reader-page">
-<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ f.name }}" data-size="{{ f.size or 0 }}"{% if not shared %} data-track="1" data-csrf="{{ csrf }}"{% if pos and pos.loc %} data-loc="{{ pos.loc }}" data-frac="{{ pos.frac }}"{% endif %}{% endif %}>
+<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ fname }}" data-size="{{ f.size or 0 }}"{% if not shared %} data-track="1" data-csrf="{{ csrf }}"{% if pos and pos.loc %} data-loc="{{ pos.loc }}" data-frac="{{ pos.frac }}"{% endif %}{% endif %}>
   <div class="reader-bar">
     <a href="{{ '/w/' ~ w.id if w else '/' }}" aria-label="Back to the record">←</a>
-    <span class="t">{{ w.title if w else f.name }}</span>
+    <span class="t">{{ w.title if w else fname }}</span>
     <span class="reader-nav" id="rnav" hidden>
       <button class="btn small ghost" type="button" id="prev" aria-label="Previous page">‹</button>
       <input type="range" id="slider" min="0" max="1000" value="0" aria-label="Position">
@@ -48,8 +49,8 @@
       <form id="find-form" class="inline"><label class="sr-only" for="find-q">Find in this document</label><input id="find-q" type="search" placeholder="Find in this document" autocomplete="off">
         <button class="btn small ghost" type="button" id="find-prev" aria-label="Previous match">‹</button><button class="btn small ghost" type="submit" aria-label="Next match">›</button></form>
       <span class="faint num" id="find-n" role="status"></span></div>
-    {% elif kind == 'text' %}<iframe class="web" data-place src="/f/{{ f.id }}?view=1" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="{{ f.name }}"></iframe>
-    {% elif kind == 'image' %}<img class="page" src="/f/{{ f.id }}" alt="{{ f.name }}">
+    {% elif kind == 'text' %}<iframe class="web" data-place src="/f/{{ f.id }}?view=1" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="{{ fname }}"></iframe>
+    {% elif kind == 'image' %}<img class="page" src="/f/{{ f.id }}" alt="{{ fname }}">
     {% elif kind == 'audio' %}<audio controls preload="metadata" src="/f/{{ f.id }}"></audio>
     {% elif kind == 'book' %}
     <nav class="reader-panel left" id="toc-panel" aria-label="Contents" hidden><h2 class="nav-g">Contents</h2><ol class="toc" id="toc"></ol></nav>

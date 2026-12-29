@@ -1,6 +1,6 @@
 """The dashboard for each kind of user. Run only against a copy: it adds users, files and reading positions, and removes them.
 usage: dashboard.py URL ADMIN PASSWORD DB_PATH LIBRARY_ROOT"""
-import http.cookiejar, os, re, secrets, sqlite3, sys, urllib.error, urllib.parse, urllib.request
+import html, http.cookiejar, os, re, secrets, sqlite3, sys, urllib.error, urllib.parse, urllib.request
 
 base, user, pw, dbp, lib = sys.argv[1].rstrip('/'), *sys.argv[2:6]
 fails = []
@@ -123,6 +123,13 @@ if y and ypw:
     page = sh.get('/')[2]
     check('yearly login starts at Everything', sh.first == '/all' and sh.get('/')[1] == '/all' and '<h1>Everything</h1>' in page, sh.first)
     check('yearly login: no Folders', 'href="/folders"' not in page and sh.get('/folders')[0] == 403 and sh.get('/folders?path=x')[0] == 403)
+    p = one("""SELECT wf.work_id, f.id, f.path, f.name FROM work_files wf JOIN files f ON f.id=wf.file_id JOIN works w ON w.id=wf.work_id
+        WHERE wf.role<>'primary' AND w.visibility='public' AND f.missing=0 AND f.filetype IN ('epub','pdf') LIMIT 1""")
+    seen = lambda c, u, t: html.escape(t) in c.get(u)[2] or t in html.unescape(c.get(u)[2])
+    rec, rdr = f'/w/{p[0]}', f'/read/{p[1]}'
+    check('yearly login: no file names or paths', not any(seen(sh, u, t) for u in (rec, rdr) for t in (p[2], p[3])))
+    check('yearly login: opens and downloads', f'href="/f/{p[1]}?dl=1"' in sh.get(rec)[2] and f'href="{rdr}"' in sh.get(rec)[2] and sh.get(rdr)[0] == 200)
+    check('reader keeps file paths', seen(rd, rec, p[2]))
     check('reader keeps Folders', 'href="/folders"' in rd.get('/all')[2] and rd.get('/folders')[0] == 200)
     check('yearly login: no Dashboard entry', '>Dashboard<' not in page and re.search(r'href="/all" aria-current="page"', page) is not None)
 else:

@@ -88,7 +88,9 @@
         <li class="file">
           <div>
             <span class="role {{ f.role }}">{{ 'Main file' if f.role == 'primary' else f.role }}</span> <span class="pill">{{ f.filetype }}</span>
-            <div class="path" id="path-{{ f.id }}">{% if viewable.get(f.filetype) and not f.missing and not (primary and f.id == primary.id) %}<a href="/read/{{ f.id }}" target="_blank" rel="noopener" title="Open this file">{{ f.path }}</a>{% else %}{{ f.path }}{% endif %}</div>
+            {% set opens = viewable.get(f.filetype) and not f.missing and not (primary and f.id == primary.id) %}
+            {% if not shared %}<div class="path" id="path-{{ f.id }}">{% if opens %}<a href="/read/{{ f.id }}" target="_blank" rel="noopener" title="Open this file">{{ f.path }}</a>{% else %}{{ f.path }}{% endif %}</div>
+            {% elif opens %}<div class="path plain"><a href="/read/{{ f.id }}" target="_blank" rel="noopener">Open this file</a></div>{% endif %}
             <div class="info">{{ human_size(f.size) }}{% if f.pages %} · {{ f.pages }} pages{% endif %}{% if f.has_text == 0 and f.filetype == 'pdf' %} · scan{% endif %}{% if f.missing %} · <span class="missing">missing on disk</span>{% endif %}</div>
           </div>
           <div class="acts">

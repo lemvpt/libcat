@@ -311,6 +311,7 @@ dl.meta a:hover{color:var(--accent);text-decoration-color:var(--accent)}
 .file{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);padding:var(--s2) 0;border-bottom:1px solid var(--hair);align-items:start}
 .file .role{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--fg)}
 .file .path{font-size:13px;color:var(--muted);overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:4px}
+.file .path.plain{font-family:inherit}
 .file .info{font-size:13px;color:var(--faint);margin-top:2px}
 .file .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .file .acts{gap:0;margin-right:17px}      /* the last icon stands under the reference's copy icon (its padding and border) */
