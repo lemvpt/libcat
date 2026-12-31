@@ -328,6 +328,30 @@ scan_before = db.execute("SELECT count(*) FROM files WHERE path LIKE '_IMPORT/%'
 req('/settings/catalog/job', {'csrf': csrf, 'job': 'scan'}); time.sleep(4)
 check('scan leaves _IMPORT to the importer', db.execute("SELECT count(*) FROM files WHERE path LIKE '_IMPORT/%'").fetchone()[0] == scan_before)
 check('share refused for pending', req('/share', {'csrf': csrf, 'file_id': fid_up})[0] in (400, 404))
+# the same change for several imports at once
+sel = [r['id'] for r in rows]
+wids = [db.execute('SELECT work_id FROM imports WHERE id=?', (i,)).fetchone()[0] for i in sel]
+two = lambda: [dict(db.execute('SELECT * FROM works WHERE id=?', (x,)).fetchone()) for x in wids]
+names = lambda x: {r[0] for r in db.execute('SELECT t.name FROM tags t JOIN work_tags y ON y.tag_id=t.id WHERE y.work_id=?', (x,))}
+bulk = lambda ids, **kw: req('/settings/imports', {'csrf': csrf, 'action': 'edit', 'id': [str(i) for i in ids], **kw})
+th = [r[0] for r in db.execute('SELECT id FROM themes LIMIT 2')]
+was = two()
+st, url, page = bulk(sel, publisher='Bulk Press', language='pt', type='report', area='06', tags=f'bulk {tag}, two {tag}', keywords='alpha', theme=[th[0]], series_new=f'Bulk series {tag}', vis='hidden')
+new = two()
+check('bulk edit: fields set on all', all(w['publisher'] == 'Bulk Press' and w['language'] == 'pt' and w['type'] == 'report' and w['area'] == '06' and w['vis_after'] == 'hidden'
+      and w['series_id'] == new[0]['series_id'] and w['series_id'] and th[0] in w['themes'] and 'alpha' in w['keywords'] for w in new) and all(names(x) >= {f'bulk {tag}', f'two {tag}'} for x in wids), new)
+check('bulk edit: settled remarks gone', not any(x in page for x in ('no theme matched', 'no subject area')) or db.execute('SELECT count(*) FROM imports').fetchone()[0] > 2)
+check('bulk edit: empty fields untouched', all(a[k] == b[k] for a, b in zip(was, new) for k in ('title', 'authors', 'year', 'form', 'container', 'doi', 'summary', 'visibility')))
+check('bulk edit: still selected', all(re.search(rf'name="id" value="{i}"[^>]*checked', page) for i in sel) and '2 imports changed' in _h.unescape(page))
+bulk(sel, theme=[th[1]], themes_mode='replace', tags='three ' + tag, tags_mode='replace', keywords='beta', vis='public', publisher='-', series_id='-', type='nonsense')
+new = two()
+check('bulk edit: replace, add and clear', all(json.loads(w['themes']) == [th[1]] and {'alpha', 'beta'} <= set(json.loads(w['keywords'])) and w['publisher'] == '' and w['series_id'] is None
+      and w['type'] == 'report' and w['vis_after'] == 'public' for w in new) and all(names(x) == {'three ' + tag} for x in wids), new)
+check('bulk edit: nothing filled in or a bad year', 'err=1' in bulk(sel)[1] and 'err=1' in bulk(sel, year='19x', publisher='No')[1] and two() == new)
+bulk([999999], publisher='No', series_new=f'Ghost {tag}')
+check('bulk edit: only waiting imports', two() == new and not db.execute('SELECT 1 FROM series WHERE name=?', (f'Ghost {tag}',)).fetchone())
+bulk(sel, area='-', tags='-', type=was[0]['type'])
+check('bulk edit: removes tags and area', all(w['area'] is None for w in two()) and not any(names(x) for x in wids))
 # approve the upload, reject the folder file
 i_up = db.execute('SELECT id FROM imports WHERE work_id=?', (w_up,)).fetchone()[0]
 i_fo = [i for i in imp_ids if i != i_up][0]

@@ -349,6 +349,37 @@
       $$('.imp-cb', impForm).forEach(cb => cb.checked = cb.value === b.dataset.only);
       if (b.dataset.target) $('input[name=target]', impForm).value = b.dataset.target;
     }));
+    // edit several at once: the form shows what the selected records have in common
+    const edit = $('#imp-edit'), btn = $('#imp-edit-btn'), all = $('[data-checkall]', impForm);
+    const boxes = () => $$('.imp-cb:not(:disabled)', impForm), picked = () => $$('.imp-cb[data-now]:checked', impForm);
+    const open = on => { edit.hidden = !on; btn.setAttribute('aria-expanded', on); };
+    const upd = () => {
+      const sel = picked(), n = boxes().filter(x => x.checked).length;
+      $('#imp-n').textContent = n ? n + ' selected' : 'Select all';
+      all.checked = n > 0 && n === boxes().length; all.indeterminate = n > 0 && n < boxes().length;
+      btn.disabled = !sel.length;
+      $$('button[value=approve]:not([data-only]),button[value=reject]:not([data-only])', impForm).forEach(b => b.disabled = !n);
+      $('#h-bulk').textContent = `Edit ${sel.length} selected`;
+      $('#imp-apply').textContent = `Apply to ${sel.length} ${sel.length === 1 ? 'import' : 'imports'}`;
+      $('#imp-apply').disabled = !sel.length;
+      const now = sel.map(x => JSON.parse(x.dataset.now));
+      $$('[data-k]', edit).forEach(el => {
+        const vals = [...new Set(now.map(v => String(v[el.dataset.k])))];
+        const text = vals.length > 1 ? 'different values' : vals[0] || '';
+        if (el.tagName === 'SELECT') el.options[0].textContent = text ? `Leave as is (${text})` : 'Leave as is';
+        else el.placeholder = text;
+      });
+    };
+    impForm.addEventListener('change', upd);
+    btn.addEventListener('click', () => { open(edit.hidden); if (!edit.hidden) { edit.scrollIntoView({ block: 'nearest' }); $('#b-authors').focus({ preventScroll: true }); } });
+    $('#imp-cancel').addEventListener('click', () => { edit.reset(); $('#b-themes-n').textContent = ''; open(false); btn.focus(); });
+    edit.addEventListener('change', () => { const n = $$('input[name=theme]:checked', edit).length; $('#b-themes-n').textContent = n ? n + ' chosen' : ''; });
+    edit.addEventListener('submit', () => {
+      $$('input[name=id]', edit).forEach(x => x.remove());
+      picked().forEach(x => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'id'; i.value = x.value; edit.append(i); });
+    });
+    addEventListener('pageshow', upd);
+    upd();
   }
   const busyBox = $('.imports[data-busy]');
   if (busyBox) {
@@ -356,7 +387,7 @@
     const tick = async () => {
       try {
         const s = JSON.stringify(await (await fetch('/settings/imports.json', { credentials: 'same-origin' })).json());
-        if (last !== null && s !== last && !$$('.imp-cb:checked').length) return location.reload();
+        if (last !== null && s !== last && !$$('.imp-cb:checked').length && $('#imp-edit')?.hidden !== false) return location.reload();
         last = s;
       } catch (e) {}
       setTimeout(tick, 3000);

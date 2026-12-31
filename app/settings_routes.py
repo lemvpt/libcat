@@ -814,6 +814,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
 
     def import_rows():
         rows = db.get().execute('''SELECT i.*, w.title, w.subtitle, w.authors, w.year, w.type, w.area, w.vis_after, w.series_index, w.cover,
+            w.form, w.publisher, w.container, w.volume, w.language,
             s.name series_name, f.filetype, f.size, f.id fid, f.path,
             (SELECT group_concat(t.label, ', ') FROM work_themes wt JOIN themes t ON t.id=wt.theme_id WHERE wt.work_id=w.id) themes
             FROM imports i LEFT JOIN works w ON w.id=i.work_id LEFT JOIN files f ON f.id=i.file_id
@@ -824,7 +825,10 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             r['authors'] = jl(r['authors'])
             r['warnings'] = json.loads(r['warnings'] or '[]')
             r['problems'] = [w[1:] for w in r['warnings'] if w.startswith('!')]
-            r['notes'] = [w for w in r['warnings'] if not w.startswith('!')]
+            # what has been filled in since the analysis is no longer mentioned
+            settled = [t for t, have in (('no theme matched', r['themes']), ('no subject area', r['area']), ('no author found', r['authors']),
+                                         ('no year found', r['year'])) if have]
+            r['notes'] = [w for w in r['warnings'] if not w.startswith(('!', *settled))]
             r['details'] = json.loads(r['details'] or '{}')
             r['safe'] = r['state'] == 'ready' and not r['problems'] and (r['confidence'] or 0) >= 0.5
             out.append(r)
@@ -832,9 +836,93 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
 
     @app.get('/settings/imports', response_class=HTMLResponse)
     def s_imports(request: Request):
-        rows = import_rows()
-        return page(request, 'imports', rows=rows, busy=sum(r['state'] not in ('ready', 'error', 'refused') for r in rows),
+        rows, con = import_rows(), db.get()
+        for r in rows:      # what the bulk edit form shows as the present value of the selected records
+            r['now'] = {k: ('; '.join(r[k]) if k == 'authors' else areas_label(r[k]) if k == 'area' else r[k]) or '' for k in
+                        ('authors', 'year', 'type', 'form', 'area', 'publisher', 'container', 'volume', 'language', 'series_name', 'vis_after')}
+        sel = {search.to_int(x) for x in (request.query_params.get('sel') or '').split(',')}
+        return page(request, 'imports', rows=rows, sel=sel, types=config.TYPES,
+                    all_series=con.execute('SELECT id, name FROM series ORDER BY name COLLATE NOCASE').fetchall(),
+                    all_themes=con.execute('SELECT id, label, form FROM themes ORDER BY label COLLATE NOCASE').fetchall(), busy=sum(r['state'] not in ('ready', 'error', 'refused') for r in rows),
                     n_safe=sum(r['safe'] for r in rows), areas=config.AREAS, import_name=config.IMPORT_NAME)
+
+    def areas_label(a):
+        return config.AREAS.get(a, 'Unsorted')
+
+    def edit_imports(request, ids, f):
+        """The same change for several waiting imports. Returns (ids changed, error). An empty field is left alone; "-" empties it."""
+        g = lambda k: (f.get(k) or '').strip()
+        split = lambda k, sep: list(dict.fromkeys(x.strip() for x in re.split(sep, g(k)) if x.strip()))
+        sets = {}
+        for k in ('publisher', 'container', 'volume', 'language'):
+            if g(k):
+                sets[k] = '' if g(k) == '-' else g(k)
+        if g('year'):
+            y = search.to_int(g('year'))
+            if g('year') != '-' and (y is None or not 0 <= y <= 2100):
+                return [], 'The year must be a number up to 2100'
+            sets['year'] = y
+        if g('authors'):
+            sets['authors'] = json.dumps([] if g('authors') == '-' else split('authors', r'[;\n]'), ensure_ascii=False)
+            sets['editors_only'] = 1 if f.get('editors_only') and g('authors') != '-' else 0
+        if g('type') in config.TYPES:
+            sets['type'] = g('type')
+        if g('form') in config.FORMS:
+            sets['form'] = g('form')
+        if g('area') == '-' or g('area') in config.AREAS:
+            sets['area'] = None if g('area') == '-' else g('area')
+        if g('vis') in ('public', 'hidden'):
+            sets['vis_after'] = g('vis')
+        con = db.get()
+        known = {r[0] for r in con.execute('SELECT id FROM themes')}
+        themes = [t for t in dict.fromkeys(f.getlist('theme')) if t in known]
+        tags = [t[:80] for t in split('tags', r'[,;\n]') if t != '-']
+        words = [k for k in split('keywords', r'[,;\n]') if k != '-']
+        anew = {k: f.get(k + '_mode') == 'replace' for k in ('themes', 'tags', 'keywords')}
+        no_tags, no_words = g('tags') == '-', g('keywords') == '-'
+        series = search.to_int(g('series_id'))
+        if series and not con.execute('SELECT 1 FROM series WHERE id=?', (series,)).fetchone():
+            series = None
+        if not (sets or themes or tags or words or no_tags or no_words or series or g('series_new') or g('series_id') == '-'):
+            return [], 'Nothing to change: fill in at least one field'
+        done, log = [], []
+        with db.tx() as c:
+            c.execute('BEGIN IMMEDIATE')        # nothing is approved or analysed again between the check and the change
+            ids = [i for i in dict.fromkeys(ids) if c.execute("SELECT 1 FROM imports WHERE id=? AND state IN ('ready','error')", (i,)).fetchone()]
+            if ids and g('series_new'):
+                c.execute("INSERT OR IGNORE INTO series(name,kind,source) VALUES (?,'collection','manual')", (g('series_new'),))
+                series = c.execute('SELECT id FROM series WHERE name=?', (g('series_new'),)).fetchone()[0]
+            if series:
+                sets['series_id'] = series
+            elif g('series_id') == '-':
+                sets['series_id'] = sets['series_index'] = None
+            for i in ids:
+                w = c.execute("SELECT w.* FROM works w JOIN imports i ON i.work_id=w.id WHERE i.id=? AND w.visibility='pending'", (i,)).fetchone()
+                if not w:
+                    continue
+                wid, new = w['id'], {**sets, 'updated_at': auth.now()}
+                if words or no_words:
+                    new['keywords'] = json.dumps(words if anew['keywords'] or no_words else list(dict.fromkeys(jl(w['keywords']) + words)), ensure_ascii=False)
+                c.execute(f"UPDATE works SET {', '.join(k + '=?' for k in new)} WHERE id=?", (*new.values(), wid))
+                if themes:
+                    if anew['themes']:
+                        c.execute('DELETE FROM work_themes WHERE work_id=?', (wid,))
+                    for t in themes:
+                        c.execute("INSERT OR IGNORE INTO work_themes(work_id,theme_id,score,source) VALUES (?,?,9,'manual')", (wid, t))
+                if no_tags or tags and anew['tags']:
+                    c.execute('DELETE FROM work_tags WHERE work_id=?', (wid,))
+                for t in tags:
+                    c.execute('INSERT OR IGNORE INTO tags(name) VALUES (?)', (t,))
+                    c.execute('INSERT OR IGNORE INTO work_tags(work_id,tag_id) SELECT ?, id FROM tags WHERE name=?', (wid, t))
+                db.refresh_work_derived(c, wid); db.reindex(c, wid)
+                after = c.execute('SELECT * FROM works WHERE id=?', (wid,)).fetchone()
+                diff = {k: [w[k], after[k]] for k in after.keys() if w[k] != after[k] and k != 'updated_at'}
+                if tags or no_tags:
+                    diff['tags'] = tags or 'removed'
+                log.append((wid, diff)); done.append(i)
+        for wid, diff in log:
+            audit(request, 'edit', f'work:{wid}', diff)
+        return done, '' if done else 'Nothing changed (select rows that are ready)'
 
     @app.get('/settings/imports.json')
     def s_imports_json(request: Request):
@@ -856,6 +944,12 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             return back('/settings/imports', f'{n} files from {config.IMPORT_NAME} queued' +
                         (f'; skipped (type not accepted): {", ".join(skipped[:8])}' if skipped else '') if n or skipped
                         else f'No new files in the library folder {config.IMPORT_NAME}')
+        if action == 'edit':
+            done, err = edit_imports(request, ids, f)
+            bust_nav()
+            # the rows stay selected, ready to be approved
+            keep = '/settings/imports' + ('?sel=' + ','.join(map(str, done or ids)) if 0 < len(done or ids) <= 500 else '')
+            return back(keep, err or f"{len(done)} {'import' if len(done) == 1 else 'imports'} changed", err=bool(err))
         if action == 'approve_all':
             ids = [r['id'] for r in import_rows() if r['safe']]
             action = 'approve'

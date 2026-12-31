@@ -730,7 +730,7 @@ code.big{white-space:nowrap}
 @media (max-width:700px){.up-list li{grid-template-columns:minmax(0,1fr) auto}.up-list progress{width:100%;grid-column:1/-1}.up-list .up-st{grid-column:1/-1}}
 .imp-list{list-style:none;margin:var(--s2) 0;padding:0}
 .imp{display:grid;grid-template-columns:auto 56px minmax(0,1fr) auto;gap:var(--s2);align-items:start;padding:var(--s2) 0;border-bottom:1px solid var(--hair)}
-.imp > input{margin-top:4px}
+.imp > input{margin:4px 0 0;width:16px;height:16px;accent-color:var(--accent)}
 .imp-cover{display:block;width:56px;aspect-ratio:3/4;background:var(--soft);border:1px solid var(--hair);border-radius:3px;overflow:hidden}
 .imp-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .imp-main p{margin:0}
@@ -745,6 +745,12 @@ code.big{white-space:nowrap}
 .imp.has-prob{box-shadow:inset 3px 0 0 var(--danger);padding-left:var(--s1)}
 .conf{font-size:12px;font-weight:700;padding:1px 7px;border-radius:10px;border:1px solid currentColor}
 .conf-hi{color:var(--ok)}.conf-mid{color:var(--warn)}.conf-lo{color:var(--danger)}
+#imp-edit{margin-top:var(--s3);max-width:none}
+#imp-edit:not([hidden]){display:grid}
+#imp-edit h2,#imp-edit .field > p.muted{margin:0}
+.imp-themes summary{cursor:pointer;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.imp-themes summary span{font-weight:400;letter-spacing:0;text-transform:none;font-size:13px}
+.imp-mode{max-width:300px;margin-top:var(--s1)}
 @media (max-width:760px){.imp{grid-template-columns:auto 44px minmax(0,1fr)}.imp-cover{width:44px}.imp-side{grid-column:2/-1;align-items:flex-start}}
 .pending-bar{border:1px solid var(--accent);border-radius:var(--r);padding:var(--s2) var(--s3);display:flex;flex-direction:column;gap:6px;background:var(--soft)}
 .pending-bar p{margin:0}

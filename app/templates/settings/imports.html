@@ -10,7 +10,7 @@
     <ul class="imp-list">
     {% for r in rows %}
       <li class="imp {{ 'has-prob' if r.problems }} st-{{ r.state }}">
-        <input type="checkbox" name="id" value="{{ r.id }}" class="imp-cb" aria-label="Select {{ r.title }}" {% if r.state not in ('ready', 'error', 'refused') %}disabled{% endif %}>
+        <input type="checkbox" name="id" value="{{ r.id }}" class="imp-cb" aria-label="Select {{ r.title }}" {% if r.state not in ('ready', 'error', 'refused') %}disabled{% elif r.id in sel %}checked{% endif %}{% if r.state in ('ready', 'error') %} data-now="{{ r.now|tojson|forceescape }}"{% endif %}>
         <a class="imp-cover" href="/w/{{ r.work_id }}">{% if r.cover %}<img src="/cover/r/{{ r.work_id }}?v={{ r.cover }}" alt="" loading="lazy">{% elif r.fid and r.filetype in ('pdf', 'epub', 'cbz', 'cbr', 'jpg', 'png') and r.state not in ('queued', 'analysing') %}<img src="/cover/{{ r.fid }}" alt="" loading="lazy">{% endif %}</a>
         <div class="imp-main">
           <p class="imp-title"><a href="/w/{{ r.work_id }}">{{ r.title or r.orig_name }}</a>{% if r.subtitle %} <span class="muted">· {{ r.subtitle }}</span>{% endif %}</p>
@@ -41,7 +41,8 @@
     <input type="hidden" name="target" value="">
     <div class="actbar">
       <div class="inline">
-        <label class="check"><input type="checkbox" data-checkall=".imp-cb:not(:disabled)"> Select all</label>
+        <label class="check"><input type="checkbox" data-checkall=".imp-cb:not(:disabled)"> <span id="imp-n" aria-live="polite">Select all</span></label>
+        <button class="btn small ghost" type="button" id="imp-edit-btn" aria-expanded="false" aria-controls="imp-edit">Edit selected</button>
         <button class="btn small ghost" name="action" value="approve">Approve selected</button>
         <button class="btn small ghost danger" name="action" value="reject" data-confirm-btn="Reject the selected files? They go to the BIN.">Reject selected</button>
         <span class="sp"></span>
@@ -49,6 +50,39 @@
       </div>
       <p class="faint small">Approve all leaves out possible duplicates (in red), analyses below 50%, and rows still being worked on.</p>
     </div>
+  </form>
+
+  {# the same change for all selected rows; the script copies the selection into this form #}
+  <form class="form box" method="post" action="/settings/imports" id="imp-edit" aria-labelledby="h-bulk" hidden>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit">
+    <div class="field w6"><h2 id="h-bulk">Edit selected</h2>
+      <p class="muted small">Fields left empty stay as they are. To empty a field, type a single “-”. Gray text is what the selected records have now.</p></div>
+    <div class="field w4"><label for="b-authors">Authors <small>one per line, “Family, Given”</small></label><textarea id="b-authors" name="authors" rows="2" data-k="authors"></textarea>
+      <label class="check"><input type="checkbox" name="editors_only"> These are editors</label></div>
+    <div class="field w2"><label for="b-year">Year</label><input id="b-year" name="year" type="text" inputmode="numeric" pattern="-|[0-9]{1,4}" title="A year, or - to empty the field" data-k="year"></div>
+    <div class="field w2"><label for="b-type">Type</label><select id="b-type" name="type" data-k="type"><option value=""></option>{% for t in types %}<option>{{ t }}</option>{% endfor %}</select></div>
+    <div class="field w2"><label for="b-form">Form</label><select id="b-form" name="form" data-k="form"><option value=""></option><option value="non-fiction">Non-fiction</option><option value="fiction">Fiction</option></select></div>
+    <div class="field w2"><label for="b-area">Area</label><select id="b-area" name="area" data-k="area"><option value=""></option>{% for k, v in areas.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}<option value="-">None (Unsorted)</option></select></div>
+    <div class="field"><label for="b-publisher">Publisher / institution</label><input id="b-publisher" name="publisher" type="text" data-k="publisher"></div>
+    <div class="field"><label for="b-container">In (journal, book, proceedings)</label><input id="b-container" name="container" type="text" data-k="container"></div>
+    <div class="field w2"><label for="b-volume">Volume</label><input id="b-volume" name="volume" type="text" data-k="volume"></div>
+    <div class="field w2"><label for="b-language">Language</label><input id="b-language" name="language" type="text" data-k="language"></div>
+    <div class="field w2"><label for="b-vis">Once approved</label><select id="b-vis" name="vis" data-k="vis_after"><option value=""></option><option value="public">Public</option><option value="hidden">Hidden</option></select></div>
+    <div class="field"><label for="b-series">Series</label><select id="b-series" name="series_id" data-k="series_name"><option value=""></option><option value="-">None</option>{% for s in all_series %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="b-series-new">New series</label><input id="b-series-new" name="series_new" type="text" placeholder="Name"></div>
+    {% macro mode(k) %}<select name="{{ k }}_mode" aria-label="What to do with the present {{ k }}"><option value="add">Add to present {{ k }}</option><option value="replace">Replace present {{ k }}</option></select>{% endmacro %}
+    <div class="field w4"><label for="b-tags">Tags <small>comma separated</small></label><input id="b-tags" name="tags" type="text"></div>
+    <div class="field w2"><span class="lab" aria-hidden="true">&nbsp;</span>{{ mode('tags') }}</div>
+    <div class="field w4"><label for="b-kw">Keywords <small>comma separated</small></label><input id="b-kw" name="keywords" type="text"></div>
+    <div class="field w2"><span class="lab" aria-hidden="true">&nbsp;</span>{{ mode('keywords') }}</div>
+    <details class="field w6 imp-themes"><summary>Themes <span class="muted" id="b-themes-n"></span></summary>
+      <div class="imp-mode">{{ mode('themes') }}</div>
+      {% for group, label in (('non-fiction', 'Non-fiction'), ('fiction', 'Fiction genres')) %}
+      <p class="nav-sub">{{ label }}</p>
+      <div class="checkgrid">{% for t in all_themes if t.form == group %}<label><input type="checkbox" name="theme" value="{{ t.id }}"> {{ t.label }}</label>{% endfor %}</div>
+      {% endfor %}
+    </details>
+    <div class="form-actions"><button class="btn" type="submit" id="imp-apply">Apply</button><button class="btn ghost" type="button" id="imp-cancel">Cancel</button></div>
   </form>
   {% else %}<p class="balloon">Nothing waiting.</p>{% endif %}
 </section>
