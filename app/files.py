@@ -384,6 +384,17 @@ def own_cover(name):
     return config.OWN_COVERS_DIR / f'{name}.webp'
 
 
+def cover_size(own, file_id):
+    """(width, height) of a record's cover image, uploaded or made from its file; None when there is none yet."""
+    from PIL import Image
+    p = own_cover(own) if own else config.COVERS_DIR / f'{file_id}.webp'
+    try:
+        with Image.open(p) as img:      # reads the header only
+            return img.size
+    except (OSError, ValueError):
+        return None
+
+
 def save_own_cover(data):
     """Store an uploaded image as a cover; returns its name. ValueError when it is not a usable image."""
     from PIL import Image, ImageOps

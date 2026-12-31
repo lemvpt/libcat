@@ -646,6 +646,8 @@ def record(request: Request, wid: int, edit: int = 0):
     if imp:
         extra.update(imp=imp, imp_warn=json.loads(imp['warnings'] or '[]'), imp_details=json.loads(imp['details'] or '{}'),
                      target_folder=importer.target_folder(con, w))
+    first = next((f['id'] for f in fl if f['role'] == 'primary'), fl[0]['id'] if fl else None)
+    extra['cover_size'] = files.cover_size(w['cover'], first)
     return tpl.TemplateResponse(request, 'record.html', ctx(request, w=w, files=fl, themes=th, tags=tg, ref_text=ref_text,
                                 ref_html=ref_html, siblings=siblings, editing=editing, history=hist,
                                 pr=reading.of_works(request.state.user, [wid]).get(wid),

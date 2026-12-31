@@ -261,6 +261,9 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .rec{display:grid;grid-template-columns:200px minmax(0,calc(var(--text) + var(--s3) + 1px));column-gap:var(--s6);row-gap:var(--s4)}
 .rec-side{grid-row:span 3}
 .rec-side .cover{aspect-ratio:3/4;width:100%}
+.rec-side .cover:not(.none){aspect-ratio:auto}      /* the whole cover: full width, its own height (3:4 while that is not known) */
+.rec-side .cover:not(.none) img{position:static;height:auto}
+.rec-side .cover:not(.none) img:not([width]){aspect-ratio:auto 3/4}
 .rec-side .actions{display:flex;flex-direction:column;gap:var(--s1);margin-top:var(--s2)}
 .cover-tools{display:flex;flex-direction:column;align-items:center;gap:var(--s1);margin-top:var(--s2)}
 .cover-tools .btn{width:100%}

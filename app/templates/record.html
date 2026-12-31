@@ -17,7 +17,7 @@
 
   <div class="rec-side">
     {% set cw = {'id': w.id, 'cover': w.cover, 'cover_file': primary.id if primary else None, 'primary_filetype': w.primary_filetype, 'title': w.title, 'authors': w.authors, 'editors_only': w.editors_only} %}
-    {% with w=cw, cls='' %}{% include '_cover.html' %}{% endwith %}
+    {% with w=cw, cls='', size=cover_size %}{% include '_cover.html' %}{% endwith %}
     {% if editing %}
     <div class="cover-tools" data-url="/w/{{ w.id }}/cover" data-auto="{{ '/cover/%s'|format(primary.id) if primary else '' }}">
       <input class="sr-only" type="file" id="cover-file" accept="image/jpeg,image/png,image/webp,image/gif" tabindex="-1" aria-hidden="true">
