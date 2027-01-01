@@ -404,7 +404,7 @@ def logout(request: Request):
 # ---------------------------------------------------------------- browse / search
 @app.get('/', response_class=HTMLResponse)
 def dashboard(request: Request):
-    """The first page: what the user is reading, the latest records, and for whoever has settings the totals and what needs attention."""
+    """The first page: what the user is reading, the latest records, and for whoever has settings what needs attention."""
     if request.url.query:       # the catalog was here before: old links and bookmarks still work
         return RedirectResponse(f'/all?{request.url.query}', 307)
     if not can(request, 'dashboard'):
@@ -414,7 +414,7 @@ def dashboard(request: Request):
     latest = search.run({'sort': 'added'}, admin)[0][:DASH_N]
     kw = {}
     if can(request, *access.SETTINGS):
-        kw = dict(scount=settings_routes.counts(admin), stats=settings_routes.overview(admin), todo=can(request, 's_folder', 's_bin'),
+        kw = dict(scount=settings_routes.counts(admin), stats=settings_routes.overview(admin),
                   folder=reminder.pending()[1] if can(request, 's_folder') else 0, in_bin=jobs.bin_count() if can(request, 's_bin') else 0)
     return tpl.TemplateResponse(request, 'dashboard.html', ctx(request, now=now[:DASH_N], more=len(now) > DASH_N, latest=latest,
                                 progress={**reading.of_works(user, [r['id'] for r in latest]), **progress},

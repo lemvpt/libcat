@@ -31,36 +31,24 @@
   {% else %}<p class="balloon">Nothing in the library yet.</p>{% endif %}
 </section>
 
-{% macro stat(href, n, label) %}<a href="{{ href }}"{% if not n %} class="zero"{% endif %}><span class="n num">{{ '{:,}'.format(n) }}</span><span>{{ label }}</span></a>{% endmacro %}
 {% if settings_on %}
-{% macro work() %}
+{% macro stat(href, n, label) %}<a href="{{ href }}"><span class="n num">{{ '{:,}'.format(n) }}</span><span>{{ label }}</span></a>{% endmacro %}
+{% set figures %}
+    {% if can('s_folder') %}{{ stat('/settings/catalog#folder', folder, 'To import') }}{% endif %}
     {% if can('s_imports') and scount.imports %}{{ stat('/settings/imports', scount.imports, 'To approve') }}{% endif %}
     {% if can('s_review') %}{{ stat('/settings/review', scount.review, 'For review') }}{% endif %}
     {% if can('s_missing') %}{{ stat('/settings/missing', scount.missing, 'Missing') }}{% endif %}
     {% if can('s_unlinked') %}{{ stat('/settings/unlinked', scount.unlinked, 'Unlinked') }}{% endif %}
-{% endmacro %}
-{% if todo %}
-<section class="dash">
-  <div class="dash-h"><h2>To do</h2></div>
-  <div class="stats todo">
-    {% if can('s_folder') %}{{ stat('/settings/catalog#folder', folder, 'To import') }}{% endif %}
-    {{ work() }}
     {% if can('s_bin') %}{{ stat('/settings/bin', in_bin, 'In Bin') }}{% endif %}
-  </div>
-</section>
-{% endif %}
-
+    {% if can('s_authors') %}{{ stat('/settings/authors', scount.authors, 'Dup. authors') }}{% endif %}
+    {% if can('private') %}{{ stat('/all?vis=hidden', stats.hidden, 'Hidden') }}{% endif %}
+    {% if admin %}{{ stat('/settings/log?level=ERROR', scount.errors, 'Errors') }}{% endif %}
+{% endset %}
+{% if figures|trim %}
 <section class="dash">
   <div class="dash-h"><h2>Overview</h2></div>
-  <div class="stats mini">
-    {{ stat('/all', stats.works, 'Records') }}
-    {% if can('private') %}{{ stat('/all?vis=hidden', stats.hidden, 'Hidden') }}{% endif %}
-    {{ stat('/folders' if can('folders') else '/all', stats.files, 'Files') }}
-    {% if not todo %}{{ work() }}{% endif %}
-    {% if can('s_authors') %}{{ stat('/settings/authors', scount.authors, 'Dup. authors') }}{% endif %}
-    {% if admin %}{{ stat('/settings/users', stats.users, 'Users') }}{% endif %}
-    {% if can('s_log') %}{{ stat('/settings/log?level=ERROR', scount.errors, 'Errors') }}{% endif %}
-  </div>
+  <div class="stats boxed">{{ figures }}</div>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

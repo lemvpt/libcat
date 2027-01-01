@@ -236,21 +236,12 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;bor
 .rd-bar .prog{width:auto}
 .pct{position:absolute;left:0;bottom:0;padding:4px 8px;border-top-right-radius:var(--r);background:var(--accent-l);color:#fff;font-size:13px;font-weight:600;line-height:1.2;opacity:0;transition:opacity .15s}
 .card:hover .pct,.card:focus-within .pct{opacity:1}
-.dash .stats{grid-template-columns:repeat(6,minmax(0,1fr))}
-.dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(5,minmax(0,1fr))}
-.stats.todo .n{font-size:52px}
-.stats .zero .n{color:var(--faint)}
-.stats.mini a{padding:12px var(--s2) 12px 0}
-.stats.mini .n{font-size:22px;font-weight:400;color:var(--fg)}
-.stats.mini .zero .n{color:var(--faint)}
 @container (max-width:760px){
-  .dash .dash-grid,.dash .stats,.dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(3,minmax(0,1fr))}
-  .dash .todo > :nth-child(5):last-child{grid-column:span 2}      /* five figures: the rule still reaches the edge */
+  .dash .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @container (max-width:420px){
   .dash .dash-grid{gap:var(--s3) 12px}
   .dash-grid .card b{font-size:14px}
-  .dash .stats,.dash .todo:not(:has(> :nth-child(6))){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 /* ---------- pager ---------- */
@@ -802,6 +793,9 @@ code.big{white-space:nowrap}
 .panel .chart{margin:0}
 @media (max-width:1060px){.panels{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:620px){.stats.boxed,.panels{--pad:var(--s2)}.stats.boxed{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* on the dashboard: one row when there is room, else four to a row, two on a phone */
+@container (min-width:421px){.dash .stats.boxed{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (min-width:960px){.dash .stats.boxed{grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}}
 .hbars li{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) 6ch;gap:12px;align-items:center;padding:7px 0;font-size:14px}
 .hbars .name{overflow-wrap:anywhere;line-height:1.3}
 .hbars .name a{text-decoration-color:var(--hair);text-underline-offset:3px}

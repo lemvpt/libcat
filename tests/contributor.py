@@ -70,7 +70,7 @@ home = con_.get('/')[1]
 check('contributor: settings icon, no add icon', 'href="/settings"' in home and 'href="/add"' not in home)
 check('reader: neither icon', 'href="/add"' not in rd.get('/')[1] and 'href="/settings"' not in rd.get('/')[1])
 over = home[home.index('<h2>Overview</h2>'):]
-check('contributor: overview figures on the dashboard', re.findall(r'<span>([^<]+)</span></a>', over)[:6] == ['Records', 'Files', 'For review', 'Missing', 'Unlinked', 'Dup. authors']
+check('contributor: overview figures on the dashboard', re.findall(r'<span>([^<]+)</span></a>', over) == ['For review', 'Missing', 'Unlinked', 'Dup. authors']
       and '<h2>To do</h2>' not in home and 'vis=hidden' not in home and '/settings/users' not in home, over[:900])
 check('reader: no figures', '<h2>Overview</h2>' not in rd.get('/')[1])
 c, page, url = con_.get('/add')

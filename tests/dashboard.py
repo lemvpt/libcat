@@ -97,10 +97,11 @@ if hid:
 # administrator
 page = admin.get('/')[2]
 settings = admin.get('/settings')[2]
-for label, dash in (('Records', 'Records'), ('Need review', 'For review'), ('Hidden records', 'Hidden'), ('Files',) * 2, ('Unlinked files', 'Unlinked'),
-                    ('Missing files', 'Missing'), ('Author names to check', 'Dup. authors'), ('Users',) * 2, ('Errors, last 7 days', 'Errors')):
+for label, dash in (('Need review', 'For review'), ('Hidden records', 'Hidden'), ('Unlinked files', 'Unlinked'),
+                    ('Missing files', 'Missing'), ('Author names to check', 'Dup. authors'), ('Errors, last 7 days', 'Errors')):
     check(f'{dash}: as in settings', stat(page, dash) == stat(settings, label) is not None, (stat(page, dash), stat(settings, label)))
-links = set(re.findall(r'href="([^"]+)"', section(page, 'To do') + section(page, 'Overview')))
+links = set(re.findall(r'href="([^"]+)"', section(page, 'Overview')))
+check('one boxed group', 'class="stats boxed"' in section(page, 'Overview') and '<h2>To do</h2>' not in page and not any(stat(page, x) for x in ('Records', 'Files', 'Users')))
 check(f'{len(links)} links open', all(admin.get(x)[0] == 200 for x in links))
 b0, i0 = stat(page, 'In Bin'), stat(page, 'To import')
 made = [os.path.join(lib, d, f'dash {tag}{x}') for d, x in (('_BIN/dash ' + tag, '.txt'), ('_IMPORT', '.txt'), ('_IMPORT', '.exe'))]
