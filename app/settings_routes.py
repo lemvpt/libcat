@@ -512,7 +512,8 @@ def register(app, tpl, ctx, can, need, need_admin, audit, bust_nav):
         users = con.execute('''SELECT u.*, (SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?) sessions
                                FROM users u ORDER BY u.username COLLATE NOCASE''', (auth.now(),)).fetchall()
         return page(request, 'users', users=users, profiles=access.assignable(), yearly=auth.yearly_status(),
-                    exceptions={u['id']: len(access.exceptions(u)) for u in users}, yearly_profile=access.profile('yearly'))
+                    exceptions={u['id']: len(access.exceptions(u)) for u in users}, yearly_profile=access.profile('yearly'),
+                    past={u['id'] for u in users if auth.is_past_year(u)})
 
     @app.get('/settings/users/new', response_class=HTMLResponse)
     def s_users_new(request: Request):
@@ -532,8 +533,8 @@ def register(app, tpl, ctx, can, need, need_admin, audit, bust_nav):
         me = request.state.user
         try:
             target = db.get().execute('SELECT * FROM users WHERE id=?', (uid,)).fetchone() if uid else None
-            if auth.is_shared(target) and action not in ('signout',):
-                raise ValueError('the yearly login is managed under Yearly subscription')
+            if auth.is_shared(target) and action != 'signout' and not (action == 'delete' and auth.is_past_year(target)):
+                raise ValueError('the yearly login is managed under Yearly subscription; only those of earlier years can be deleted')
             if action == 'yearly_on':
                 auth.yearly_set(True); msg = 'Yearly subscription on'
             elif action == 'yearly_off':
@@ -572,7 +573,7 @@ def register(app, tpl, ctx, can, need, need_admin, audit, bust_nav):
                 msg = 'Nothing done'
         except (ValueError, sqlite3.IntegrityError) as e:
             msg = f'Failed: {e}'
-        audit(request, f'user-{action}', f'user:{uid or g("username")}', g('role'))
+        audit(request, f'user-{action}', f'user:{uid or g("username")}', target['username'] if action == 'delete' and target else g('role'))
         if action.startswith('yearly'):
             return RedirectResponse(f"/settings/users?msg={quote(msg)}{'&err=1' if msg.startswith('Failed') else ''}#yearly", 303)
         if g('next') == 'access' and uid:

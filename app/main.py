@@ -1213,7 +1213,7 @@ def export_files(request: Request):
 # ---------------------------------------------------------------- account (any user)
 @app.get('/account', response_class=HTMLResponse)
 def account(request: Request, msg: str = ''):
-    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg, default_colour=palette.DEFAULT, profile=access.profile_of(request.state.user)['name']))
+    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg, profile=access.profile_of(request.state.user)['name']))
 
 
 @app.post('/account/colour')
@@ -1224,7 +1224,7 @@ def account_colour(request: Request, highlight: str = Form(''), reset: str = For
         return RedirectResponse('/account?err=1&msg=' + quote('The highlight colour must be a code like ' + palette.DEFAULT), 303)
     with db.tx() as c:
         c.execute('UPDATE users SET highlight=? WHERE id=?', (colour, request.state.user['id']))
-    return RedirectResponse('/account?msg=' + quote('Highlight colour saved'), 303)
+    return RedirectResponse('/account?msg=' + quote('Back to the default colours' if reset else 'Highlight colour saved'), 303)
 
 
 @app.post('/account')

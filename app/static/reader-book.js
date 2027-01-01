@@ -20,10 +20,10 @@ const siteDark = () => {
   const t = document.documentElement.getAttribute('data-theme');
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
-const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();   // the site's highlight colour
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();   // the site's highlight colour and its grays
 const TONES = {
-  light: ['#faf8f4', '#383735', cssVar('--accent-l')], sepia: ['#f4ecd8', '#4f3d2c', '#8a4b14'], gray: ['#d8d6d2', '#202022', `color-mix(in srgb, ${cssVar('--accent-l')} 75%, #000)`],
-  dark: ['#151417', '#e6e4e8', cssVar('--accent-d')], black: ['#000000', '#c9c7cc', cssVar('--accent-d')],
+  light: [cssVar('--bg-l'), cssVar('--fg-l'), cssVar('--accent-l')], sepia: ['#f4ecd8', '#4f3d2c', '#8a4b14'], gray: ['#d8d6d2', '#202022', `color-mix(in srgb, ${cssVar('--accent-l')} 75%, #000)`],
+  dark: [cssVar('--bg-d'), '#e6e4e8', cssVar('--accent-d')], black: ['#000000', '#c9c7cc', cssVar('--accent-d')],
 };
 const tone = () => TONES[opts.tone] || (siteDark() ? TONES.dark : null);
 const FONTS = { serif: 'Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif', sans: 'Barlow, "Helvetica Neue", Helvetica, Arial, sans-serif' };

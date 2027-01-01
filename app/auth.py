@@ -127,7 +127,8 @@ def set_password(user_id, password):
 
 # ---------------------------------------------------------------- yearly subscription
 # One shared reader account named after the current year ("2026"). On 1 January the old year's
-# account is disabled (its sessions end) and the new year's account is created with a new password.
+# account stops working (its sessions end), the new year's account is created with a new password and
+# the accounts of earlier years are deleted. What they did stays in the activity log under their name.
 # The password is kept readable in the settings table so administrators can see and hand it out;
 # it only opens a reader account, which cannot reach settings, editing, exports or its own password.
 YEAR_NAME = re.compile(r'\d{4}')
@@ -158,6 +159,11 @@ def yearly_status():
                                      (u['id'], now())).fetchone()[0] if u else 0)
 
 
+def is_past_year(u):
+    """A yearly account of an earlier year: no longer used, so it can be deleted."""
+    return is_shared(u) and bool(YEAR_NAME.fullmatch(u['username'])) and int(u['username']) < this_year()
+
+
 def yearly_tick(force=False):
     """Make the yearly accounts match the year and the on/off setting. Cheap after the first call each year."""
     global _year_checked
@@ -186,6 +192,12 @@ def yearly_tick(force=False):
                       (keep, ph.hash(pw), now()))
             c.execute("INSERT INTO settings(key,value) VALUES ('yearly_password',?) "
                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (pw,))
+            for o in c.execute("SELECT * FROM users WHERE kind='yearly'").fetchall():
+                if is_past_year(o):
+                    c.execute('DELETE FROM sessions WHERE user_id=?', (o['id'],))
+                    c.execute('DELETE FROM users WHERE id=?', (o['id'],))
+                    c.execute('INSERT INTO audit(at,user,action,target,detail) VALUES (?,?,?,?,?)',
+                              (now(), '', 'user-delete', f"user:{o['id']}", f"{o['username']}, replaced by {keep}"))
         log.warning('Yearly subscription: account %s created with a new password (see Settings › Accounts).', keep)
     elif cur['disabled']:
         with db.tx() as c:

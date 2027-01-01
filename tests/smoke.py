@@ -56,6 +56,8 @@ post('/account/colour', {'csrf': csrf, 'highlight': 'red;}</style>'})
 has('/account', '--accent-l:#7a6e00')          # refused, colour unchanged
 post('/account/colour', {'csrf': csrf, 'highlight': '#ffe600', 'reset': '1'})
 has('/account', '--brand:#ff3c00')
+has('/account', '--bg-l:#faf8f4')           # the default backgrounds are back
+has('/account', '--bg-d:#151417')
 has('/settings/review?q=zzzqqq', 'role="search"')      # a filter that matches nothing keeps its form, to clear it
 
 for path in ['/all?view=gallery', '/all?view=list', '/all?q=avatar', '/all?q=merleau-ponty', '/all?q=%22virtual+worlds%22+-second',

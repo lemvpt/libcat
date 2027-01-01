@@ -221,11 +221,37 @@ if nf:
     check('review delete', not db.execute('SELECT 1 FROM works WHERE id=?', (w3,)).fetchone())
 
 # 13. yearly subscription: shared reader login named after the year
+def old_login(name):
+    with db:
+        uid = db.execute("INSERT INTO users(username,pw_hash,role,created_at,kind,disabled) VALUES (?,'x','reader','2001-01-01','yearly',1)", (name,)).lastrowid
+        db.execute("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES (?,?,'2999-01-01')", (f'old{name}', uid))
+    return uid
+there = lambda uid: bool(db.execute('SELECT 1 FROM users WHERE id=?', (uid,)).fetchone() or db.execute('SELECT 1 FROM sessions WHERE user_id=?', (uid,)).fetchone())
 was_on = (db.execute("SELECT value FROM settings WHERE key='yearly_enabled'").fetchone() or ['0'])[0] == '1'
 req('/settings/users', {'csrf': csrf, 'action': 'yearly_on'})
 year = time.strftime('%Y')
 ypw = db.execute("SELECT value FROM settings WHERE key='yearly_password'").fetchone()[0]
 check('yearly account active', db.execute("SELECT count(*) FROM users WHERE username=? AND kind='yearly' AND disabled=0", (year,)).fetchone()[0] == 1)
+cur = db.execute('SELECT id FROM users WHERE username=?', (year,)).fetchone()[0]
+o1, o2 = old_login('2001'), old_login('2002')
+page = req('/settings/users')[2]
+check('only the yearly logins of earlier years have a delete button', 'Delete user 2001?' in page and f'Delete user {year}?' not in page)
+req('/settings/users', {'csrf': csrf, 'action': 'enable', 'id': o1}); req('/settings/users', {'csrf': csrf, 'action': 'password', 'id': o1, 'password': 'z' * 12})
+check('an earlier login can only be deleted', tuple(db.execute('SELECT disabled, pw_hash FROM users WHERE id=?', (o1,)).fetchone()) == (1, 'x'))
+req('/settings/users', {'csrf': csrf, 'action': 'delete', 'id': o1}); req('/settings/users', {'csrf': csrf, 'action': 'delete', 'id': cur})
+check('earlier login deleted with its sessions, the current one kept', not there(o1) and there(o2) and there(cur))
+check('the deletion is in the activity by name', db.execute("SELECT detail FROM audit WHERE action='user-delete' AND target=? ORDER BY id DESC LIMIT 1", (f'user:{o1}',)).fetchone()[0] == '2001')
+# 1 January: with no login for this year yet, the next request makes it and deletes the earlier ones
+req('/settings/users', {'csrf': csrf, 'action': 'yearly_off'})
+check('turning it off deletes nothing', there(o2) and there(cur))
+with db:
+    db.execute('DELETE FROM users WHERE id=?', (cur,)); db.execute('DELETE FROM sessions WHERE user_id=?', (cur,))
+req('/settings/users', {'csrf': csrf, 'action': 'yearly_on'})
+new = db.execute("SELECT username, disabled FROM users WHERE kind='yearly'").fetchall()
+check('a new yearly login replaces the earlier ones', [tuple(x) for x in new] == [(year, 0)], [tuple(x) for x in new])
+check('...their sessions too, and it is logged', not db.execute("SELECT 1 FROM sessions WHERE token_hash='old2002'").fetchone()
+      and db.execute("SELECT detail FROM audit WHERE action='user-delete' ORDER BY id DESC LIMIT 1").fetchone()[0] == f'2002, replaced by {year}')
+ypw = db.execute("SELECT value FROM settings WHERE key='yearly_password'").fetchone()[0]
 check('yearly password shown to admin', ypw in req('/settings/users')[2])
 jar2 = http.cookiejar.CookieJar(); op2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar2))
 def req2(path, data=None):
