@@ -403,6 +403,7 @@ legend{padding:0}
 .tabs a[aria-current="page"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--accent)}
 .sec{display:flex;flex-direction:column;gap:var(--s2);margin-bottom:var(--s8)}
 .sec.acct + .sec.acct{border-top:1px solid var(--hair);padding-top:var(--s8)}
+.sec.acct .form-actions{border-top:0;padding-top:0}
 .sec > p{max-width:72ch;color:var(--muted);font-size:15px}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:0;border-top:1px solid var(--hair)}
 .stats a,.stats div{display:flex;flex-direction:column;gap:2px;padding:var(--s2) var(--s2) var(--s3) 0;border-bottom:1px solid var(--hair);text-decoration:none}
