@@ -96,7 +96,17 @@ check('contributor: the other settings open', not bad, bad)
 bad = [(m, p) for m, p in paths if ask(rd, m, re.sub(r'\{[^}]+\}', '1', p)) not in (403, 422)]
 check('reader: no settings at all', not bad, bad)
 nav = con_.get('/settings')[1]
-check('contributor: menu without the closed pages', not re.search(r'/settings/(users|diagnostics|log|activity|options|shares|maintenance|bin)', nav) and '/settings/themes' in nav and 'id="activity"' not in nav)
+check('contributor: menu without the closed pages', not re.search(r'/settings/(users|diagnostics|log|activity|options|shares|maintenance|bin)', nav) and '/settings/themes' in nav)
+# the graphs: only what the contributor did, whatever the address asks for
+with con:
+    con.executemany("INSERT INTO audit(at,user,action,target,detail) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ','now'),?,?,'work:1','x')",
+                    [(names['contributor'], 'review-save'), (names['contributor'], 'tag-add'), (user, 'edit')])
+mine = one('SELECT count(*) FROM audit WHERE user=?', names['contributor'])[0]
+for q in ('?period=all', f'?period=all&user={user}', '?period=all&user=', '?period=all&user=(system)'):
+    t = con_.get('/settings' + q)[1]; act = t[t.index('id="activity"'):]
+    check(f'contributor: own activity only {q}', f'<b>{mine} changes</b>' in act and 'By kind' in act and 'By user' not in act and 'name="user"' not in act
+          and '/settings/activity' not in act and user not in act, (mine, re.findall(r'<b>([\d,]+ changes?)', act)))
+check('administrator: everyone', 'By user' in admin.get('/settings?period=all')[1] and names['contributor'] in admin.get('/settings?period=all')[1])
 bad = [p for p in ('/new', f'/w/{pub}', f'/w/{pub}/files', f'/w/{pub}/delete', f'/w/{pub}/cover', f'/w/{pub}/main', '/share') if con_.post(p, title='x', type='book', file_id=1)[0] != 403]
 check('contributor: no editing of catalog records, no sharing', not bad, bad)
 check('import folder cannot be processed by a contributor', con_.post('/settings/imports', action='folder')[0] == 403)

@@ -60,8 +60,10 @@ def _top(n):
         size *= 10
 
 
-def summary(period, user='', now=None):
-    """Changes over time, by kind and by user, in a period and for everyone or one user."""
+def summary(period, user='', now=None, own=None):
+    """Changes over time, by kind and by user, in a period and for everyone or one user. `own`: only what this user did,
+    with nothing about the others, for those who may not see everyone's activity."""
+    user = user if own is None else own
     period = period if period in PERIODS else '30'
     con, now = db.get(), now or datetime.now(timezone.utc)
     today = now.date()
@@ -94,5 +96,5 @@ def summary(period, user='', now=None):
     for i, b in enumerate(bars):
         b['tick'] = i % every == 0
     order = lambda d: sorted(d.items(), key=lambda x: (-x[1], x[0].lower()))
-    return dict(period=period, periods=[(k, v[0]) for k, v in PERIODS.items()], user=user, users=users(), total=sum(by_kind.values()),
+    return dict(period=period, periods=[(k, v[0]) for k, v in PERIODS.items()], user=user, own=own is not None, users=users() if own is None else [], total=sum(by_kind.values()),
                 step=step, bars=bars, top=_top(max([b['n'] for b in bars] + [1])), kinds=order(by_kind), people=order(by_user))

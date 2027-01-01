@@ -47,7 +47,7 @@ GROUPS = (
         ('s_signins', 'Failed sign-ins', 'Shows user names and addresses', None),
         ('s_diagnostics', 'Diagnostics', '', 'private'),
         ('s_log', 'Errors and messages', '', 'private'),
-        ('s_activity', 'Activity', 'The history and graphs of all users', 'private'),
+        ('s_activity', 'Activity', 'The history and graphs of all users; without it, the overview shows only the person’s own', 'private'),
         ('s_options', 'Options', 'Site title, citations and the weekly reminder', None))),
 )
 NEEDS = {k: needs for _, items in GROUPS for k, _, _, needs in items}

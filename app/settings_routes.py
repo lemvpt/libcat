@@ -126,7 +126,8 @@ def register(app, tpl, ctx, can, need, need_admin, audit, bust_nav):
         need(request, *SECTIONS['index'])
         admin = sees_all(request)
         q = request.query_params
-        return page(request, 'index', stats=overview(admin), act=activity.summary(q.get('period'), q.get('user') or '') if can(request, 's_activity') else None)
+        return page(request, 'index', stats=overview(admin), act=activity.summary(q.get('period'), q.get('user') or '') if can(request, 's_activity')
+                    else activity.summary(q.get('period'), own=request.state.user['username']))
 
     # ------------------------------------------------------------ catalog
     @app.get('/settings/catalog', response_class=HTMLResponse)

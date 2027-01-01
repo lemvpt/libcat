@@ -17,14 +17,14 @@
 
 {% if act %}
 <section class="sec act" id="activity">
-  <h2>Activity</h2>
+  <h2>{{ 'Your activity' if act.own else 'Activity' }}</h2>
   <div class="panels">
   <div class="panel wide">
   <form class="auto act-tools" method="get" action="/settings#activity">
     <div class="ctl-row"><label class="small" for="ap">Period</label><select id="ap" name="period">{% for k, l in act.periods %}<option value="{{ k }}" {% if k == act.period %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div class="ctl-row"><label class="small" for="aw">User</label><select id="aw" name="user"><option value="">All users</option>{% for u in act.users %}<option {% if u == act.user %}selected{% endif %}>{{ u }}</option>{% endfor %}{% if act.user and act.user not in act.users %}<option selected>{{ act.user }}</option>{% endif %}</select></div>
+    {% if not act.own %}<div class="ctl-row"><label class="small" for="aw">User</label><select id="aw" name="user"><option value="">All users</option>{% for u in act.users %}<option {% if u == act.user %}selected{% endif %}>{{ u }}</option>{% endfor %}{% if act.user and act.user not in act.users %}<option selected>{{ act.user }}</option>{% endif %}</select></div>{% endif %}
     <button class="btn small ghost nav-apply" type="submit">Show</button>
-    <a class="linkish small" href="/settings/activity{% if act.user %}?user={{ act.user|urlencode }}{% endif %}">{{ 'Activity history of ' ~ act.user if act.user else 'Activity history' }}</a>
+    {% if not act.own %}<a class="linkish small" href="/settings/activity{% if act.user %}?user={{ act.user|urlencode }}{% endif %}">{{ 'Activity history of ' ~ act.user if act.user else 'Activity history' }}</a>{% endif %}
   </form>
 
   {% if act.total %}
@@ -39,8 +39,8 @@
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>{{ act.step|capitalize }}</th><th class="num">Changes</th></tr></thead><tbody>{% for b in act.bars|reverse if b.n %}<tr><td>{{ b.label }}</td><td class="num">{{ fmt(b.n) }}</td></tr>{% endfor %}</tbody></table></div></details>
   </figure>
   </div>
-    {% for title, rows in (('By kind', act.kinds), ('By user', act.people)) %}{% set most = rows[0][1] %}
-    <figure class="chart panel"><figcaption><b>{{ title }}</b></figcaption>
+    {% for title, rows in (('By kind', act.kinds), ('By user', act.people)) if title == 'By kind' or not act.own %}{% set most = rows[0][1] %}
+    <figure class="chart panel{% if act.own %} wide{% endif %}"><figcaption><b>{{ title }}</b></figcaption>
       <ul class="hbars">{% for name, n in rows %}<li><span class="name">{% if title == 'By user' %}<a href="/settings/activity?user={{ name|urlencode }}" title="Activity history of {{ name }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</span><span class="bar"><i style="width:{{ (100 * n / most)|round(2) }}%"></i></span><span class="num">{{ fmt(n) }}</span></li>{% endfor %}</ul></figure>
     {% endfor %}
   {% else %}<p class="balloon">No changes in this period.</p>
