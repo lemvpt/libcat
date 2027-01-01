@@ -6,7 +6,7 @@
   {% if new %}
   <form class="auto ctl-row" method="get" action="/settings/profiles/new"><label class="small" for="from">Start from</label><select id="from" name="from">{% for p in sources %}<option value="{{ p.key }}" {% if p.key == prof.key %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><button class="btn small ghost nav-apply" type="submit">Use</button></form>
   {% elif prof.key == 'admin' %}<p>Administrators have every permission, and only they manage accounts and profiles. This profile cannot be changed.</p>
-  {% elif prof.key == 'yearly' %}<p>What the shared yearly login can do. Because many people use it, it never gets settings, editing, hidden records or a reading list.</p>
+  {% elif prof.key == 'yearly' %}<p>What the shared yearly login can do. Because many people use it, it never gets settings, editing, hidden records or a reading list. It does not open files in the site; it downloads them, up to ten a day for everyone together.</p>
   {% else %}<p>{% if users %}Used by {% for x in users %}<a href="/settings/users/{{ x.id }}/access">{{ x.username }}</a>{% if not loop.last %}, {% endif %}{% endfor %}. Changes apply to them at once, except where a person has an exception.{% else %}No account uses this profile.{% endif %}</p>{% endif %}
 </section>
 {% if new or prof.key != 'admin' %}

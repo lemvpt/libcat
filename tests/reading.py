@@ -155,10 +155,10 @@ check('changed back, no progress left', one('SELECT count(*) FROM progress WHERE
 y = one("SELECT id, username FROM users WHERE kind='yearly' AND disabled=0")
 ypw = one("SELECT value FROM settings WHERE key='yearly_password'")
 if y and ypw:
-    sh = Client(y['username'], ypw[0])
+    sh = Client(y['username'], ypw[0]); sh.post('/welcome')
     home = sh.get('/')[1]
     check('yearly login: signed in, no Reading', 'nav-list' in home and 'href="/reading"' not in home and sh.get('/reading')[0] == 403 and sh.post('/reading', action='read', id=wid)[0] == 403 and status(sh) is None)
-    check('yearly login: nothing stored', save(sh, main, '5:0', .3) == 403 and prog(y['id'], main) is None and 'data-track' not in sh.get(f'/read/{main}')[1])
+    check('yearly login: nothing stored', save(sh, main, '5:0', .3) == 403 and prog(y['id'], main) is None and sh.get(f'/read/{main}')[0] == 403)
 
 # notes filter
 n = lambda c: int(re.search(r'count num">([\d,]+)', c.get('/all?hasnotes=1')[1]).group(1).replace(',', ''))

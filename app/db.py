@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS shares (id INTEGER PRIMARY KEY, token_hash TEXT UNIQU
 CREATE TABLE IF NOT EXISTS reads (user_id INTEGER, work_id INTEGER, at TEXT, PRIMARY KEY (user_id, work_id));
 CREATE TRIGGER IF NOT EXISTS reads_work AFTER DELETE ON works BEGIN DELETE FROM reads WHERE work_id=old.id; END;
 CREATE TRIGGER IF NOT EXISTS reads_user AFTER DELETE ON users BEGIN DELETE FROM reads WHERE user_id=old.id; END;
+CREATE TABLE IF NOT EXISTS downloads (id INTEGER PRIMARY KEY, user_id INTEGER, day TEXT);
+CREATE TRIGGER IF NOT EXISTS downloads_user AFTER DELETE ON users BEGIN DELETE FROM downloads WHERE user_id=old.id; END;
 CREATE INDEX IF NOT EXISTS reads_by_work ON reads(work_id);
 CREATE INDEX IF NOT EXISTS works_year ON works(year);
 CREATE INDEX IF NOT EXISTS works_added ON works(date_added);
@@ -104,7 +106,7 @@ def init():
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
                               ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT'),
-                              ('users', 'access', 'TEXT'),
+                              ('users', 'access', 'TEXT'), ('sessions', 'welcomed', 'INTEGER DEFAULT 0'),
                               ('works', 'url', 'TEXT'), ('works', 'summary', 'TEXT'), ('works', 'cover', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:

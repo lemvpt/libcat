@@ -1,6 +1,7 @@
 """Local accounts: argon2 password hashes, server-side sessions, CSRF tokens, login rate limit."""
 import hashlib, logging, re, secrets
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from fastapi import Request
@@ -139,6 +140,36 @@ log = logging.getLogger('libcat')
 
 def is_shared(u):
     return bool(u and u['kind'] == 'yearly')
+
+
+# The login has a fixed number of downloads a day, counted together for everyone who uses it. The day changes at
+# midnight in Lisbon, whatever the clock of the container says.
+DAILY_DOWNLOADS = 10
+
+
+def _today():
+    return datetime.now(ZoneInfo('Europe/Lisbon')).strftime('%Y-%m-%d')
+
+
+def downloads_left(u):
+    n = db.get().execute('SELECT count(*) FROM downloads WHERE user_id=? AND day=?', (u['id'], _today())).fetchone()[0]
+    return max(0, DAILY_DOWNLOADS - n)
+
+
+def take_download(u):
+    """Count one download; False when none is left. One statement, so requests at the same moment cannot pass the limit."""
+    day = _today()
+    with db.tx() as c:
+        ok = c.execute('INSERT INTO downloads(user_id,day) SELECT ?,? WHERE (SELECT count(*) FROM downloads WHERE user_id=? AND day=?) < ?',
+                       (u['id'], day, u['id'], day, DAILY_DOWNLOADS)).rowcount == 1
+        c.execute('DELETE FROM downloads WHERE day<?', (day,))
+    return ok
+
+
+def set_welcomed(sess):
+    """The message shown after signing in was read, in this session."""
+    with db.tx() as c:
+        c.execute('UPDATE sessions SET welcomed=1 WHERE token_hash=?', (sess['token_hash'],))
 
 
 def this_year():

@@ -261,6 +261,9 @@ def req2(path, data=None):
         return e.code, ''
 req2('/login', {'username': year, 'password': ypw, 'next': '/'})
 st, page = req2('/')
+check('yearly login reads a message first', st == 200 and 'Compreendi' in page and 'Sign out' not in page)
+req2('/welcome', {'csrf': re.search(r'name="csrf" value="([^"]+)"', page).group(1), 'next': '/'})
+st, page = req2('/')
 check('yearly login reads', st == 200 and 'Sign out' in page)
 csrf2 = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
 check('yearly blocked from settings and exports', all(req2(u)[0] == 403 for u in ('/settings', '/export/works.csv', '/export/files.csv')))

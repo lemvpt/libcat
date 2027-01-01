@@ -60,10 +60,11 @@ BUILTIN = {
     'reader': ('Reader', frozenset(_READER)),
     'contributor': ('Contributor', frozenset(_READER | {'delete', 's_upload', 's_imports', 's_review', 's_unlinked', 's_missing', 's_filetypes',
                                                         's_export', 's_authors', 's_themes', 's_tags'})),
-    'yearly': ('Yearly subscription', frozenset({'authors', 'themes', 'tags', 'series', 'download'})),
+    'yearly': ('Yearly subscription', frozenset({'authors', 'themes', 'tags', 'download'})),
     'admin': ('Administrator', ALL),
 }
-# one login used by many people: never more than these, and no reading positions
+# one login used by many people: never more than these. It does not open files in the site either, only downloads
+# them, a fixed number a day (auth.DAILY_DOWNLOADS)
 YEARLY_MAX = frozenset(_READER - {'reading'})
 
 

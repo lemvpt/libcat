@@ -4,6 +4,7 @@
 <header class="head"><h1>{{ user.username }}</h1>
   <p>{% if shared %}Shared reader access · valid until 31 December {{ user.username }}{% else %}{{ profile }} · last sign-in {{ (user.last_login or '')[:16]|replace('T', ' ') }}{% endif %}</p></header>
 {% include '_msg.html' %}
+{% if shared %}<p class="balloon" lang="pt">{% if not left %}Não restam downloads para hoje. O limite renova-se à meia-noite.{% else %}{{ 'Resta' if left == 1 else 'Restam' }} {{ left }} de {{ per_day }} downloads para hoje, partilhados entre todos os utilizadores.{% endif %}</p>{% endif %}
 {% if not shared %}
 <section class="sec acct">
   <h2>Highlight colour</h2>

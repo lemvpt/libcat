@@ -30,6 +30,8 @@ class Client:
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.first = self.req('/login', dict(username=name, password=password, next='/'))[1]
         self.csrf = re.search(r'name="csrf" value="([^"]+)"', self.get('/')[2]).group(1)
+        if self.first.startswith('/welcome'):
+            self.first = self.post('/welcome', next='/')[1]
 
     def req(self, path, data=None):
         try:
@@ -127,9 +129,9 @@ if y and ypw:
     p = one("""SELECT wf.work_id, f.id, f.path, f.name FROM work_files wf JOIN files f ON f.id=wf.file_id JOIN works w ON w.id=wf.work_id
         WHERE wf.role<>'primary' AND w.visibility='public' AND f.missing=0 AND f.filetype IN ('epub','pdf') LIMIT 1""")
     seen = lambda c, u, t: html.escape(t) in c.get(u)[2] or t in html.unescape(c.get(u)[2])
-    rec, rdr = f'/w/{p[0]}', f'/read/{p[1]}'
-    check('yearly login: no file names or paths', not any(seen(sh, u, t) for u in (rec, rdr) for t in (p[2], p[3])))
-    check('yearly login: opens and downloads', f'href="/f/{p[1]}?dl=1"' in sh.get(rec)[2] and f'href="{rdr}"' in sh.get(rec)[2] and sh.get(rdr)[0] == 200)
+    rec = f'/w/{p[0]}'
+    check('yearly login: no file names or paths', not any(seen(sh, rec, t) for t in (p[2], p[3])))
+    check('yearly login: downloads', f'href="/f/{p[1]}?dl=1"' in sh.get(rec)[2])
     check('reader keeps file paths', seen(rd, rec, p[2]))
     check('reader keeps Folders', 'href="/folders"' in rd.get('/all')[2] and rd.get('/folders')[0] == 200)
     check('yearly login: no Dashboard entry', '>Dashboard<' not in page and re.search(r'href="/all" aria-current="page"', page) is not None)

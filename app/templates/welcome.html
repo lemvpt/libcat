@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ site }}</title>
+<script src="/static/theme.js"></script>
+{% include '_look.html' %}
+</head>
+<body>
+<main class="solo">
+  <div class="card-login welcome">
+    <h1>{{ site }}</h1>
+    <p class="balloon">Este acesso é partilhado.<br>É válido para o ano corrente, e termina em 31 de dezembro.<br>Tem um limite de dez downloads por dia, partilhado entre todos os utilizadores.</p>
+    <form method="post" action="/welcome">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+      <button class="btn" type="submit">Compreendi</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

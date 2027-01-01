@@ -128,6 +128,10 @@ class Gate(BaseHTTPMiddleware):
             if request.method == 'GET' and not path.startswith(('/f/', '/cover/', '/comic/')):
                 return RedirectResponse('/login?next=' + quote(str(request.url.path) + ('?' + request.url.query if request.url.query else '')), 303)
             return Response('Login required', 401)
+        if auth.is_shared(user) and not sess['welcomed'] and path not in ('/welcome', '/logout') and not path.startswith(PUBLIC):
+            if request.method == 'GET' and not path.startswith(('/cover/', '/comic/')):
+                return RedirectResponse('/welcome?next=' + quote(path + ('?' + request.url.query if request.url.query else '')), 303)
+            return Response('Read the message first', 403)
         try:
             resp = await call_next(request)
         except Exception as e:
@@ -326,7 +330,7 @@ def ctx(request, **kw):
                 site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION, av=asset_v(),
                 nav=nav_data(admin) if request.state.user else None, params=params_of(request), qs=qs,
                 authors_short=authors_short, display_name=display_name, human_size=human_size, jl=jl,
-                viewable=config.VIEWABLE, reading_n=reading.count(reader_of(request), admin))
+                viewable={} if is_shared(request) else config.VIEWABLE, reading_n=reading.count(reader_of(request), admin))
     base.update(kw)
     return base
 
@@ -387,10 +391,29 @@ def login_post(request: Request, username: str = Form(''), password: str = Form(
         log.info('login failed for %r from %s', username, auth.client_ip(request))
         return tpl.TemplateResponse(request, 'login.html', dict(request=request, site=db.setting('site_title', config.SITE_TITLE),
                                     next=next, error=str(e), user=None, nav=None, admin=False, csrf=''), status_code=401)
-    dest = next if next.startswith('/') and not next.startswith('//') else '/'
-    resp = RedirectResponse(dest, 303)
+    resp = RedirectResponse(local_path(next), 303)
     auth.set_cookie(resp, token)
     return resp
+
+
+def local_path(p):
+    """Where to go next, only within this site."""
+    return p if p.startswith('/') and not p.startswith(('//', '/\\')) else '/'
+
+
+@app.get('/welcome', response_class=HTMLResponse)
+def welcome(request: Request, next: str = '/'):
+    """What the shared yearly login reads once in each session, before anything else opens (see Gate)."""
+    if not is_shared(request) or request.state.sess['welcomed']:
+        return RedirectResponse(local_path(next), 303)
+    return tpl.TemplateResponse(request, 'welcome.html', dict(request=request, site=db.setting('site_title', config.SITE_TITLE),
+                                                              next=next, csrf=request.state.sess['csrf']))
+
+
+@app.post('/welcome')
+def welcome_read(request: Request, next: str = Form('/')):
+    auth.set_welcomed(request.state.sess)
+    return RedirectResponse(local_path(next), 303)
 
 
 @app.post('/logout')
@@ -960,7 +983,8 @@ def _disposition(kind, name):
 @app.get('/f/{fid}')
 def serve_file(request: Request, fid: int, dl: int = 0, view: int = 0):
     f = get_file(request, fid)
-    if dl or (f['filetype'] or '').lower() not in config.VIEWABLE:
+    shared = is_shared(request)
+    if dl or shared or (f['filetype'] or '').lower() not in config.VIEWABLE:
         need(request, 'download')
     try:
         p = files.abs_path(f['path'])
@@ -968,6 +992,11 @@ def serve_file(request: Request, fid: int, dl: int = 0, view: int = 0):
         raise HTTPException(404, 'Not found')
     if not p.exists() or not p.is_file():
         raise HTTPException(404, 'File not found on disk')
+    if shared:      # always a whole file as a download, and every one counts: no viewing, no parts, no copy kept by the browser
+        if not auth.take_download(request.state.user):
+            return tpl.TemplateResponse(request, 'error.html', ctx(request, code=429, message='O limite de dez downloads por dia foi atingido. Renova-se à meia-noite.'), status_code=429)
+        request.scope['headers'] = [h for h in request.scope['headers'] if h[0] not in (b'range', b'if-range')]
+        return _file_response(p, f, 1, {'Cache-Control': 'private, no-store', 'Accept-Ranges': 'none'})
     if view and not dl and f['filetype'] in ('html', 'htm', 'txt') and p.stat().st_size < 30_000_000:
         return serve_html(request, p, fid, f['filetype'] == 'txt')
     return _file_response(p, f, dl)
@@ -1112,6 +1141,7 @@ async def cover_upload(request: Request, wid: int):
 
 @app.get('/read/{fid}', response_class=HTMLResponse)
 def reader(request: Request, fid: int):
+    no_shared(request)
     f = get_file(request, fid)
     w = db.get().execute('''SELECT w.* FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE wf.file_id=?''', (fid,)).fetchone()
     kind = config.VIEWABLE.get((f['filetype'] or '').lower())
@@ -1129,6 +1159,7 @@ def reader(request: Request, fid: int):
 
 @app.get('/comic/{fid}/pages')
 def comic_pages(request: Request, fid: int):
+    no_shared(request)
     f = get_file(request, fid)
     try:
         names = files.archive_list(files.abs_path(f['path']))
@@ -1140,6 +1171,7 @@ def comic_pages(request: Request, fid: int):
 
 @app.get('/comic/{fid}/p/{n}')
 def comic_page(request: Request, fid: int, n: int):
+    no_shared(request)
     f = get_file(request, fid)
     p = files.abs_path(f['path'])
     names = files.archive_list(p)
@@ -1213,7 +1245,7 @@ def export_files(request: Request):
 # ---------------------------------------------------------------- account (any user)
 @app.get('/account', response_class=HTMLResponse)
 def account(request: Request, msg: str = ''):
-    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg, profile=access.profile_of(request.state.user)['name']))
+    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg, left=auth.downloads_left(request.state.user) if is_shared(request) else None, per_day=auth.DAILY_DOWNLOADS, profile=access.profile_of(request.state.user)['name']))
 
 
 @app.post('/account/colour')
