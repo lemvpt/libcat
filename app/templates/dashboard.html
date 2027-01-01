@@ -19,7 +19,7 @@
 {% endif %}
 
 <section class="dash">
-  <div class="dash-h"><h2>Recently added</h2>{% if latest %}<a class="linkish" href="/all?sort=added">See all</a>{% endif %}</div>
+  <div class="dash-h"><h2>Latest entries</h2>{% if latest %}<a class="linkish" href="/all?sort=added">See all</a>{% endif %}</div>
   {% if latest %}
   <ol class="rows">
     {% for w in latest %}

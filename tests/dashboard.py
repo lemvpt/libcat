@@ -68,9 +68,9 @@ check('sign-in lands on the dashboard', rd.first == '/' and '<h1>Dashboard</h1>'
 nav = re.search(r'<nav aria-label="Browse">.*?</nav>', page, re.S).group(0)
 check('first menu entry, marked as current', re.search(r'<a [^>]*>', nav).group(0) == '<a href="/" aria-current="page">' and nav.count('aria-current') == 1)
 check('nothing being read: no such section', 'Now reading' not in page)
-check('six latest, link to the list', section(page, 'Recently added').count('class="row"') == 6 and 'href="/all?sort=added">See all' in page)
+check('six latest, link to the list', section(page, 'Latest entries').count('class="row"') == 6 and 'href="/all?sort=added">See all' in page)
 ids = lambda t: re.findall(r'class="row" href="/w/(\d+)"', t)
-check('same order as Recently added', ids(section(page, 'Recently added')) == ids(rd.get('/all?sort=added')[2])[:6])
+check('same order as Recently added', ids(section(page, 'Latest entries')) == ids(rd.get('/all?sort=added')[2])[:6])
 check('no administration figures', 'class="stats' not in page and '/settings' not in page)
 
 con = sqlite3.connect(dbp)
