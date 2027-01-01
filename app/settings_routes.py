@@ -1,13 +1,47 @@
-"""Settings section (administrators): catalog, themes & tags, users, diagnostics, activity."""
+"""Settings section: catalog, themes & tags, users, diagnostics, activity. Each page goes by its permission
+(access.py); whoever may not see hidden records is told nothing about them. Accounts and profiles are for administrators."""
 import json, os, platform, re, shutil, sqlite3, subprocess, sys
 from urllib.parse import quote
 from fastapi import HTTPException, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
-from . import auth, config, db, files, importer, jobs, reminder, search, tools
+from . import access, activity, auth, config, db, files, importer, jobs, reminder, search, tools
 from .db import jl
 
 
 TAG_SORTS = {'name': ('Alphabetical', ''), 'most': ('Most records first', 'n DESC,'), 'fewest': ('Fewest records first', 'n,')}
+
+
+# section -> the permissions that open it (any of them); those not listed are for administrators
+SECTIONS = {'index': tuple(access.SETTINGS), 'catalog': ('s_upload', 's_folder', 's_create'), 'bulk': ('s_export', 'delete'),
+            **{k: ('s_' + k,) for k in ('imports', 'review', 'unlinked', 'missing', 'filetypes', 'export', 'shares', 'maintenance', 'bin',
+                                        'authors', 'themes', 'tags', 'signins', 'diagnostics', 'log', 'activity', 'options')}}
+UNLINKED = 'id NOT IN (SELECT file_id FROM work_files)'
+OPEN_IMPORT = "w.visibility='pending' AND coalesce(w.vis_after,'')<>'hidden'"       # as main.open_import
+
+
+def missing_files(admin):
+    rows = db.get().execute('''SELECT f.*, wf.work_id, w.title, w.visibility FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id
+                               LEFT JOIN works w ON w.id=wf.work_id WHERE f.missing=1 ORDER BY f.path''').fetchall()
+    return rows if admin else [r for r in rows if r['visibility'] in (None, 'public') and not files.private(r['path'])]
+
+
+def open_warnings(texts):
+    """An import's warnings without those that name a record or file contributors may not know of."""
+    def ok(t):
+        m = re.search(r'\brecord (\d+)', t)
+        if m:
+            return db.get().execute(f"SELECT 1 FROM works w WHERE id=? AND (visibility='public' OR {OPEN_IMPORT})", (int(m[1]),)).fetchone() is not None
+        return not ('unlinked file ' in t and files.private(t.split('unlinked file ', 1)[1]))
+    return [t for t in texts if ok(t)]
+
+
+def unlinked_files(admin):
+    rows = db.get().execute(f'SELECT * FROM files WHERE {UNLINKED} ORDER BY date_added DESC').fetchall()
+    return rows if admin else [r for r in rows if not files.private(r['path'])]
+
+
+def public_ids(ids):
+    return [r[0] for r in db.get().execute("SELECT id FROM works WHERE visibility='public' AND id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))]
 
 
 def back(url, msg, err=False):
@@ -16,22 +50,26 @@ def back(url, msg, err=False):
     return RedirectResponse(f"{url}{'&' if '?' in url else '?'}msg={quote(msg)}{'&err=1' if err else ''}", 303)
 
 
-def counts():
-    """What waits for an administrator."""
+def counts(admin=True):
+    """What waits for attention; `admin`: may see hidden records."""
     con = db.get()
+    vis = "visibility<>'pending'" if admin else "visibility='public'"
     return dict(
-        review=con.execute("SELECT count(*) FROM works WHERE needs_review=1 AND visibility<>'pending'").fetchone()[0],
-        imports=con.execute('SELECT count(*) FROM imports').fetchone()[0],
-        unlinked=con.execute('SELECT count(*) FROM files WHERE id NOT IN (SELECT file_id FROM work_files)').fetchone()[0],
-        missing=con.execute('SELECT count(*) FROM files WHERE missing=1').fetchone()[0],
-        authors=len(tools.author_groups(con)),
+        review=con.execute(f'SELECT count(*) FROM works WHERE needs_review=1 AND {vis}').fetchone()[0],
+        imports=con.execute('SELECT count(*) FROM imports' + ('' if admin else f' i JOIN works w ON w.id=i.work_id WHERE {OPEN_IMPORT}')).fetchone()[0],
+        unlinked=len(unlinked_files(admin)),
+        missing=len({r['id'] for r in missing_files(admin)}),
+        authors=len(tools.author_groups(con, admin)),
         shares=con.execute('SELECT count(*) FROM shares WHERE revoked=0 AND expires_at>?', (auth.now(),)).fetchone()[0],
         errors=con.execute("SELECT count(*) FROM app_log WHERE level IN ('ERROR','CRITICAL') AND at > datetime('now','-7 days')").fetchone()[0])
 
 
-def overview():
+def overview(admin=True):
     """The totals on the settings overview."""
     con = db.get()
+    if not admin:
+        return dict(works=con.execute("SELECT count(*) FROM works WHERE visibility='public'").fetchone()[0],
+                    files=con.execute("SELECT count(DISTINCT file_id) FROM work_files WHERE work_id IN (SELECT id FROM works WHERE visibility='public')").fetchone()[0])
     return dict(
         works=con.execute("SELECT count(*) FROM works WHERE visibility<>'pending'").fetchone()[0],
         hidden=con.execute("SELECT count(*) FROM works WHERE visibility='hidden'").fetchone()[0],
@@ -39,11 +77,15 @@ def overview():
         users=con.execute('SELECT count(*) FROM users').fetchone()[0])
 
 
-def register(app, tpl, ctx, need_admin, audit, bust_nav):
+def register(app, tpl, ctx, can, need, need_admin, audit, bust_nav):
+    sees_all = lambda request: can(request, 'private')
 
-    def menu(c):
+    def may_open(request, section):
+        return can(request, *SECTIONS[section]) if section in SECTIONS else request.state.user['role'] == 'admin'
+
+    def menu(request, c):
         """The settings navigation: (group label, [(section, label, href, count)])."""
-        return [
+        groups = [
             (None, [('index', 'Overview', '/settings', None)]),
             ('Catalog', [('catalog', 'Add records', '/settings/catalog', None),
                          ('imports', 'Imports', '/settings/imports', c['imports'] or None),
@@ -60,24 +102,31 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                                 ('tags', 'Tags', '/settings/tags', None)]),
             ('Users', [('users', 'Accounts', '/settings/users', None),
                        ('users-new', 'Add a user', '/settings/users/new', None),
+                       ('profiles', 'Profiles', '/settings/profiles', None),
                        ('signins', 'Failed sign-ins', '/settings/users/signins', None)]),
             ('System', [('diagnostics', 'Diagnostics', '/settings/diagnostics', None),
                         ('log', 'Errors and messages', '/settings/log', c['errors']),
                         ('activity', 'Activity', '/settings/activity', None),
                         ('options', 'Options', '/settings/options', None)]),
         ]
+        groups = [(g, [i for i in items if may_open(request, i[0])]) for g, items in groups]
+        return [(g, items) for g, items in groups if items]
 
     def page(request, name, section=None, **kw):
-        need_admin(request)
-        c = counts()
+        section = section or name
+        need(request, *SECTIONS[section]) if section in SECTIONS else need_admin(request)
+        c = counts(sees_all(request))
         return tpl.TemplateResponse(request, f'settings/{name}.html',
-                                    ctx(request, section=section or name, menu=menu(c), scount=c,
+                                    ctx(request, section=section, menu=menu(request, c), scount=c,
                                         msg=request.query_params.get('msg'), jobs=jobs.STATE, **kw))
 
     # ------------------------------------------------------------ overview
     @app.get('/settings', response_class=HTMLResponse)
     def s_index(request: Request):
-        return page(request, 'index', stats=overview())
+        need(request, *SECTIONS['index'])
+        admin = sees_all(request)
+        q = request.query_params
+        return page(request, 'index', stats=overview(admin), act=activity.summary(q.get('period'), q.get('user') or '') if can(request, 's_activity') else None)
 
     # ------------------------------------------------------------ catalog
     @app.get('/settings/catalog', response_class=HTMLResponse)
@@ -87,20 +136,20 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/unlinked', response_class=HTMLResponse)
     def s_unlinked_page(request: Request):
-        unlinked = db.get().execute('''SELECT * FROM files WHERE id NOT IN (SELECT file_id FROM work_files)
-                                       ORDER BY date_added DESC LIMIT 300''').fetchall()
-        return page(request, 'unlinked', unlinked=unlinked)
+        need(request, 's_unlinked')
+        return page(request, 'unlinked', unlinked=unlinked_files(sees_all(request))[:300])
 
     @app.get('/settings/missing', response_class=HTMLResponse)
     def s_missing_page(request: Request):
-        missing = db.get().execute('''SELECT f.*, wf.work_id, w.title FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id
-                                      LEFT JOIN works w ON w.id=wf.work_id WHERE f.missing=1 ORDER BY f.path LIMIT 300''').fetchall()
-        return page(request, 'missing', missing=missing)
+        need(request, 's_missing')
+        return page(request, 'missing', missing=missing_files(sees_all(request))[:300])
 
     @app.get('/settings/filetypes', response_class=HTMLResponse)
     def s_filetypes(request: Request):
-        fts = db.get().execute('''SELECT f.filetype, count(*) n, sum(f.size) size, count(DISTINCT wf.work_id) works
-                                   FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id GROUP BY f.filetype ORDER BY n DESC''').fetchall()
+        need(request, 's_filetypes')
+        vis = '' if sees_all(request) else "WHERE wf.work_id IN (SELECT id FROM works WHERE visibility='public')"
+        fts = db.get().execute(f'''SELECT f.filetype, count(*) n, sum(f.size) size, count(DISTINCT wf.work_id) works
+                                   FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id {vis} GROUP BY f.filetype ORDER BY n DESC''').fetchall()
         return page(request, 'filetypes', fts=fts)
 
     @app.get('/settings/export', response_class=HTMLResponse)
@@ -113,6 +162,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/bin', response_class=HTMLResponse)
     def s_bin(request: Request):
+        need(request, 's_bin')
         return page(request, 'binhome', section='bin', bin=jobs.bin_summary())
 
     @app.get('/settings/options', response_class=HTMLResponse)
@@ -122,7 +172,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.post('/settings/catalog/job')
     def s_job(request: Request, job: str = Form('')):
-        need_admin(request)
+        need(request, 's_maintenance')
         fns = {'scan': jobs.scan, 'covers': jobs.covers, 'themes': jobs.assign_themes, 'csv': jobs.write_csv,
                'reindex': lambda: (db.reindex_all(db.connect()), 'search index rebuilt')[1], 'ocr': jobs.ocr_scans,
                'folders': jobs.folder_numbers, 'sources': jobs.sources}
@@ -138,15 +188,14 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/jobs.json')
     def s_jobs(request: Request):
-        need_admin(request)
+        need(request, 's_maintenance')
         return JSONResponse(jobs.STATE)
 
     @app.post('/settings/catalog/missing')
     def s_missing(request: Request, action: str = Form(''), file_id: int = Form(0)):
         """Forget catalog entries for files that are gone from disk."""
-        need_admin(request)
-        con = db.get()
-        ids = [file_id] if file_id else [r[0] for r in con.execute('SELECT id FROM files WHERE missing=1')]
+        need(request, 's_missing')
+        ids = list(dict.fromkeys(r['id'] for r in missing_files(sees_all(request)) if not file_id or r['id'] == file_id))
         with db.tx() as c:
             for fid in ids:
                 wids = [r[0] for r in c.execute('SELECT work_id FROM work_files WHERE file_id=?', (fid,))]
@@ -163,9 +212,13 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     @app.post('/settings/catalog/unlinked')
     async def s_unlinked(request: Request):
         """Unlinked files: make a record for each selected file, attach to a record, or move to the BIN."""
-        need_admin(request)
+        need(request, 's_unlinked')
+        admin = sees_all(request)
         f = await request.form()
         ids = [search.to_int(x) for x in f.getlist('file') if search.to_int(x)]
+        if not admin:
+            known = {r['id'] for r in unlinked_files(False)}
+            ids = [i for i in ids if i in known]
         action = f.get('action')
         rename = bool(f.get('rename'))
         con = db.get()
@@ -181,7 +234,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             importer.kick()
             audit(request, 'records-from-files', 'files', f'{n} files sent to Imports')
             bust_nav()
-            return back('/settings/imports', f'{n} files are being analysed; their records wait here for approval')
+            own = can(request, 's_imports')
+            return back('/settings/imports' if own else '/settings/unlinked', f'{n} files are being analysed; their records wait {"here " if own else ""}for approval')
         if action == 'records-quick':
             for fid in ids:
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
@@ -211,7 +265,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             msg = f'{n} records created and marked for review' + (f', {renamed} files renamed to the standard name' if rename else '')
         elif action == 'attach':
             wid = search.to_int(f.get('work_id'))
-            if not wid or not con.execute('SELECT 1 FROM works WHERE id=?', (wid,)).fetchone():
+            if not wid or not (con.execute('SELECT 1 FROM works WHERE id=?', (wid,)).fetchone() if admin else public_ids([wid])):
                 return back('/settings/unlinked', 'Give the id of an existing record (the number in its address /w/…)', err=True)
             with db.tx() as c:
                 for fid in ids:
@@ -255,18 +309,20 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     @app.get('/settings/catalog/bulk', response_class=HTMLResponse)
     def s_bulk_preview(request: Request):
         """Preview a bulk delete for the filters in the query string (e.g. ?ft=djvu)."""
-        need_admin(request)
+        need(request, *SECTIONS['bulk'])
         p = {k: v for k, v in ctx(request)['params'].items()}
-        ids = search.ids(p, True)
+        ids = search.ids(p, sees_all(request))
         rows = db.get().execute(f"SELECT id, title, year, primary_filetype FROM works WHERE id IN ({','.join(map(str, ids)) or 0}) ORDER BY title LIMIT 200").fetchall()
         nfiles = db.get().execute(f"SELECT count(*) FROM work_files WHERE work_id IN ({','.join(map(str, ids)) or 0})").fetchone()[0]
         return page(request, 'bulk', ids=ids, rows=rows, nfiles=nfiles, query=ctx(request)['qs'](p))
 
     @app.post('/settings/catalog/bulk')
     async def s_bulk(request: Request):
-        need_admin(request)
+        need(request, 'delete')
         f = await request.form()
         ids = [search.to_int(x) for x in (f.get('ids') or '').split(',') if search.to_int(x)]
+        if not sees_all(request):
+            ids = public_ids(ids)
         if (f.get('confirm') or '').strip().upper() != 'DELETE':
             return back('/settings/review' if f.get('from') == 'review' else '/all', 'Bulk delete cancelled: type DELETE to confirm', err=True)
         moved = jobs.delete_works(ids, with_files=bool(f.get('with_files')), user=request.state.user['username'])
@@ -276,14 +332,14 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/bin/{group}', response_class=HTMLResponse)
     def s_bin_group(request: Request, group: str):
-        need_admin(request)
+        need(request, 's_bin')
         if '/' in group or group.startswith('.'):
             return back('/settings/bin', 'Invalid folder', err=True)
         return page(request, 'bin', group=group, items=jobs.bin_list(group))
 
     @app.post('/settings/bin/empty')
     def s_bin_empty(request: Request, group: str = Form(''), confirm: str = Form('')):
-        need_admin(request)
+        need(request, 's_bin')
         if confirm.strip().upper() != 'EMPTY':
             return back('/settings/bin', 'Not emptied: type EMPTY to confirm', err=True)
         if group and ('/' in group or group.startswith('.')):
@@ -294,7 +350,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.post('/settings/catalog/options')
     def s_options(request: Request, site_title: str = Form(''), cite_sentence_case: str = Form('0')):
-        need_admin(request)
+        need(request, 's_options')
         if site_title.strip():
             db.set_setting('site_title', site_title.strip()[:60])
         db.set_setting('cite_sentence_case', '1' if cite_sentence_case == '1' else '0')
@@ -304,7 +360,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     @app.post('/settings/options/reminder')
     def s_reminder(request: Request, on: str = Form('0'), email: str = Form(''), day: str = Form('0'), time: str = Form(''),
                    action: str = Form('save')):
-        need_admin(request)
+        need(request, 's_options')
         try:
             # the address the administrator is using now goes into the email as the link to Imports
             url = f"{'https' if config.COOKIE_SECURE else 'http'}://{request.headers.get('host', '')}"
@@ -325,22 +381,25 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     # ------------------------------------------------------------ share links
     @app.get('/settings/shares', response_class=HTMLResponse)
     def s_shares(request: Request):
-        rows = db.get().execute('''SELECT s.*, w.title, f.path FROM shares s LEFT JOIN works w ON w.id=s.work_id
-                                   LEFT JOIN files f ON f.id=s.file_id ORDER BY s.id DESC LIMIT 200''').fetchall()
-        return page(request, 'shares', shares=rows, now=auth.now(), days=db.setting('share_days', '30'))
+        need(request, 's_shares')
+        con, by = db.get(), request.query_params.get('user') or ''
+        rows = con.execute('''SELECT s.*, w.title, f.path FROM shares s LEFT JOIN works w ON w.id=s.work_id
+                              LEFT JOIN files f ON f.id=s.file_id WHERE ?='' OR s.created_by=? ORDER BY s.id DESC LIMIT 200''', (by, by)).fetchall()
+        makers = [r[0] for r in con.execute('SELECT DISTINCT created_by FROM shares ORDER BY created_by COLLATE NOCASE')]
+        return page(request, 'shares', shares=rows, by=by, makers=makers, now=auth.now(), days=db.setting('share_days', '30'))
 
     @app.post('/settings/shares')
     async def s_shares_post(request: Request):
-        need_admin(request)
+        need(request, 's_shares')
         f = await request.form()
-        action, sid = f.get('action', ''), search.to_int(f.get('id'))
+        action, sid, by = f.get('action', ''), search.to_int(f.get('id')), f.get('user') or ''       # by: only this user's links
         with db.tx() as c:
             if action == 'revoke' and sid:
                 c.execute('UPDATE shares SET revoked=1 WHERE id=?', (sid,)); msg = 'Link revoked'
             elif action == 'revoke_all':
-                n = c.execute('UPDATE shares SET revoked=1 WHERE revoked=0 AND expires_at>?', (auth.now(),)).rowcount; msg = f'{n} links revoked'
+                n = c.execute("UPDATE shares SET revoked=1 WHERE revoked=0 AND expires_at>? AND (?='' OR created_by=?)", (auth.now(), by, by)).rowcount; msg = f'{n} links revoked'
             elif action == 'clear':
-                n = c.execute('DELETE FROM shares WHERE revoked=1 OR expires_at<=?', (auth.now(),)).rowcount; msg = f'{n} old links removed from the list'
+                n = c.execute("DELETE FROM shares WHERE (revoked=1 OR expires_at<=?) AND (?='' OR created_by=?)", (auth.now(), by, by)).rowcount; msg = f'{n} old links removed from the list'
             elif action == 'days':
                 d = max(1, min(365, search.to_int(f.get('days')) or 30))
                 c.execute("INSERT INTO settings(key,value) VALUES ('share_days',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(d),))
@@ -348,13 +407,16 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
             else:
                 msg = 'Nothing done'
         audit(request, f'share-{action}', f'share:{sid or ""}', msg)
-        return back('/settings/shares', msg)
+        left = by and db.get().execute('SELECT 1 FROM shares WHERE created_by=?', (by,)).fetchone()
+        return back('/settings/shares' + (f'?user={quote(by)}' if left else ''), msg)
 
     # ------------------------------------------------------------ themes and tags
     @app.get('/settings/themes', response_class=HTMLResponse)
     def s_themes(request: Request):
         con = db.get()
-        themes = con.execute('''SELECT t.*, (SELECT count(*) FROM work_themes wt WHERE wt.theme_id=t.id) n FROM themes t
+        need(request, 's_themes')
+        vis = '' if sees_all(request) else "AND wt.work_id IN (SELECT id FROM works WHERE visibility='public')"
+        themes = con.execute(f'''SELECT t.*, (SELECT count(*) FROM work_themes wt WHERE wt.theme_id=t.id {vis}) n FROM themes t
                                 ORDER BY t.form DESC, t.label''').fetchall()
         unthemed = con.execute("SELECT count(*) FROM works WHERE id NOT IN (SELECT work_id FROM work_themes) AND visibility='public'").fetchone()[0]
         return page(request, 'themes', themes=themes, unthemed=unthemed, edit=request.query_params.get('edit'))
@@ -363,13 +425,18 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     def s_tags(request: Request):
         sort = request.query_params.get('sort')
         sort = sort if sort in TAG_SORTS else 'name'
-        tags = db.get().execute(f'''SELECT t.*, (SELECT count(*) FROM work_tags wt WHERE wt.tag_id=t.id) n FROM tags t
+        need(request, 's_tags')
+        # contributors: counts of public records, and no tag that only hidden ones have
+        pub = "AND wt.work_id IN (SELECT id FROM works WHERE visibility='public')"
+        vis, where = ('', '') if sees_all(request) else (pub, f'''WHERE EXISTS (SELECT 1 FROM work_tags wt WHERE wt.tag_id=t.id {pub})
+            OR NOT EXISTS (SELECT 1 FROM work_tags wt WHERE wt.tag_id=t.id)''')
+        tags = db.get().execute(f'''SELECT t.*, (SELECT count(*) FROM work_tags wt WHERE wt.tag_id=t.id {vis}) n FROM tags t {where}
                                  ORDER BY {TAG_SORTS[sort][1]} t.name COLLATE NOCASE''').fetchall()
         return page(request, 'tags', tags=tags, sort=sort, sorts=[(k, v[0]) for k, v in TAG_SORTS.items()])
 
     @app.post('/settings/themes')
     async def s_themes_post(request: Request):
-        need_admin(request)
+        need(request, 's_themes')
         f = await request.form()
         g = lambda k: (f.get(k) or '').strip()
         action, tid = g('action'), g('id')
@@ -412,7 +479,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.post('/settings/tags')
     async def s_tags_post(request: Request):
-        need_admin(request)
+        need(request, 's_tags')
         f = await request.form()
         g = lambda k: (f.get(k) or '').strip()
         action, tag_id = g('action'), search.to_int(g('id'))
@@ -440,14 +507,16 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     # ------------------------------------------------------------ users
     @app.get('/settings/users', response_class=HTMLResponse)
     def s_users(request: Request):
+        need_admin(request)
         con = db.get()
         users = con.execute('''SELECT u.*, (SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>?) sessions
                                FROM users u ORDER BY u.username COLLATE NOCASE''', (auth.now(),)).fetchall()
-        return page(request, 'users', users=users, roles=auth.ROLES, yearly=auth.yearly_status())
+        return page(request, 'users', users=users, profiles=access.assignable(), yearly=auth.yearly_status(),
+                    exceptions={u['id']: len(access.exceptions(u)) for u in users}, yearly_profile=access.profile('yearly'))
 
     @app.get('/settings/users/new', response_class=HTMLResponse)
     def s_users_new(request: Request):
-        return page(request, 'users_new', section='users-new', roles=auth.ROLES)
+        return page(request, 'users_new', section='users-new', profiles=access.assignable())
 
     @app.get('/settings/users/signins', response_class=HTMLResponse)
     def s_signins(request: Request):
@@ -477,12 +546,12 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                 auth.set_password(uid, f.get('password') or ''); auth.end_sessions(uid); msg = 'Password set; that user was signed out'
             elif action == 'role' and uid:
                 if uid == me['id'] and g('role') != 'admin':
-                    raise ValueError('You cannot remove your own admin role')
-                if g('role') not in auth.ROLES:
-                    raise ValueError('unknown role')
+                    raise ValueError('You cannot take the administrator profile from yourself')
+                if g('role') not in {p['key'] for p in access.assignable()}:
+                    raise ValueError('unknown profile')
                 with db.tx() as c:
                     c.execute('UPDATE users SET role=? WHERE id=?', (g('role'), uid))
-                msg = 'Role changed'
+                msg = 'Profile changed' + ('; the exceptions of this user still apply' if g('role') != 'admin' and access.exceptions(target) else '')
             elif action in ('disable', 'enable') and uid:
                 if uid == me['id']:
                     raise ValueError('You cannot disable yourself')
@@ -506,11 +575,91 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         audit(request, f'user-{action}', f'user:{uid or g("username")}', g('role'))
         if action.startswith('yearly'):
             return RedirectResponse(f"/settings/users?msg={quote(msg)}{'&err=1' if msg.startswith('Failed') else ''}#yearly", 303)
+        if g('next') == 'access' and uid:
+            return back(f'/settings/users/{uid}/access', msg)
         return back('/settings/users/new' if action == 'add' and msg.startswith('Failed') else '/settings/users', msg)
+
+    # ------------------------------------------------------------ profiles and the access of single users (administrators)
+    def user_row(uid):
+        u = db.get().execute('SELECT * FROM users WHERE id=?', (uid,)).fetchone()
+        if not u:
+            raise HTTPException(404, 'No such user')
+        return u
+
+    def left_out(wanted, got):
+        """The part of the message about permissions that were ticked without the one they need."""
+        lost = [f'{access.LABELS[k]} (needs {access.LABELS[access.NEEDS[k]]})' for k in access.LABELS if k in wanted and k not in got and access.NEEDS[k]]
+        return ' Left out: ' + ', '.join(lost) + '.' if lost else ''
+
+    @app.get('/settings/users/{uid}/access', response_class=HTMLResponse)
+    def s_access(request: Request, uid: int):
+        need_admin(request)
+        u = user_row(uid)
+        if auth.is_shared(u):
+            return RedirectResponse('/settings/profiles/yearly', 303)
+        prof = access.profile_of(u)
+        return page(request, 'access', section='users', u=u, prof=prof, profiles=access.assignable(), groups=access.GROUPS, labels=access.LABELS,
+                    on=access.of_user(u), base=prof['perms'], some=bool(access.exceptions(u)))
+
+    @app.post('/settings/users/{uid}/access')
+    async def s_access_post(request: Request, uid: int):
+        need_admin(request)
+        u, f = user_row(uid), await request.form()
+        url = f'/settings/users/{uid}/access'
+        if auth.is_shared(u) or u['role'] == 'admin':
+            return back('/settings/users', 'Failed: this account has no exceptions of its own', err=True)
+        if f.get('role') != u['role']:
+            return back(url, 'Failed: the profile was changed in the meantime; check the boxes and save again', err=True)
+        before = access.of_user(u)
+        wanted = access.profile_of(u)['perms'] if f.get('action') == 'reset' else set(f.getlist('perm')) & access.ALL
+        got = access.set_exceptions(u, wanted)
+        audit(request, 'user-access', f'user:{uid}', {'user': u['username'], 'added': sorted(got - before), 'removed': sorted(before - got)})
+        lost = left_out(wanted, got)
+        return back(url, ('Access is as in the profile again.' if f.get('action') == 'reset' else 'Access saved.') + lost, err=bool(lost))
+
+    @app.get('/settings/profiles', response_class=HTMLResponse)
+    def s_profiles(request: Request):
+        need_admin(request)
+        n = dict(db.get().execute("SELECT CASE WHEN kind='yearly' THEN 'yearly' ELSE role END k, count(*) FROM users GROUP BY k").fetchall())
+        return page(request, 'profiles', profiles=access.profiles(), n=n, all_n=len(access.ALL))
+
+    @app.get('/settings/profiles/{key}', response_class=HTMLResponse)
+    def s_profile(request: Request, key: str):
+        need_admin(request)
+        new = key == 'new'
+        prof = access.profile(request.query_params.get('from') or 'reader' if new else key)
+        if not prof:
+            raise HTTPException(404, 'No such profile')
+        users = [] if new else db.get().execute("SELECT id, username FROM users WHERE role=? AND kind<>'yearly' ORDER BY username COLLATE NOCASE", (key,)).fetchall()
+        groups = [(g, [i for i in items if i[0] in access.most(key)]) for g, items in access.GROUPS]
+        return page(request, 'profile', section='profiles', prof=prof, new=new, users=users, groups=[g for g in groups if g[1]], on=prof['perms'],
+                    base=access.BUILTIN[key][1] if key in access.BUILTIN else None, sources=access.assignable(), labels=access.LABELS)
+
+    @app.post('/settings/profiles/{key}')
+    async def s_profile_post(request: Request, key: str):
+        need_admin(request)
+        f = await request.form()
+        new, name = key == 'new', (f.get('name') or '').strip()
+        try:
+            old = None if new else access.profile(key)
+            if f.get('action') == 'delete':
+                access.delete_profile(key)
+                audit(request, 'profile-delete', f'profile:{key}', old['name'] if old else '')
+                return back('/settings/profiles', 'Back to the default permissions' if key in access.BUILTIN else 'Profile deleted')
+            wanted = set(f.getlist('perm')) & access.ALL
+            key = access.save_profile(None if new else key, name, wanted)
+        except (ValueError, sqlite3.IntegrityError) as e:
+            return back('/settings/profiles/' + quote(key, safe=''), f'Failed: {e}')
+        prof = access.profile(key)
+        was = old['perms'] if old else frozenset()
+        audit(request, 'profile-save', f'profile:{key}', {'name': prof['name'], 'added': sorted(prof['perms'] - was), 'removed': sorted(was - prof['perms'])})
+        lost = left_out(wanted, prof['perms'])
+        return back(f'/settings/profiles/{key}', ('Profile created.' if new else 'Profile saved.') + lost, err=bool(lost))
 
     # ------------------------------------------------------------ diagnostics
     @app.get('/settings/diagnostics', response_class=HTMLResponse)
     def s_diag(request: Request):
+        need(request, 's_diagnostics')
         con = db.get()
         root = config.LIBRARY_ROOT
         checks = []
@@ -558,6 +707,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.get('/settings/log', response_class=HTMLResponse)
     def s_log(request: Request):
+        need(request, 's_log')
         level = request.query_params.get('level', 'WARNING')
         levels = {'ERROR': ('ERROR', 'CRITICAL'), 'WARNING': ('WARNING', 'ERROR', 'CRITICAL'), 'ALL': ('INFO', 'WARNING', 'ERROR', 'CRITICAL')}[level if level in ('ERROR', 'WARNING', 'ALL') else 'WARNING']
         logs = db.get().execute(f"SELECT * FROM app_log WHERE level IN ({','.join('?' * len(levels))}) ORDER BY id DESC LIMIT 200", levels).fetchall()
@@ -566,7 +716,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.post('/settings/diagnostics/clear')
     def s_diag_clear(request: Request):
-        need_admin(request)
+        need(request, 's_log')
         with db.tx() as c:
             c.execute('DELETE FROM app_log')
         audit(request, 'clear-log', 'app_log', '')
@@ -580,12 +730,14 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         con = db.get()
         pg = max(1, search.to_int(request.query_params.get('page')) or 1)
         q = (request.query_params.get('q') or '').strip()
-        where, args = "w.needs_review=1 AND w.visibility<>'pending'", []
+        need(request, 's_review')
+        admin = sees_all(request)
+        where, args = 'w.needs_review=1 AND ' + ("w.visibility<>'pending'" if admin else "w.visibility='public'"), []
         if q:
             # every field of the record and the path of its file, words in any order
             words = search.fold(q).replace(',', ' ').replace(';', ' ').split()
             paths = dict(con.execute("SELECT work_id, f.path FROM work_files JOIN files f ON f.id=file_id WHERE role='primary'"))
-            ids = [w['id'] for w, t in search.record_texts(con, True, 'w.needs_review=1')
+            ids = [w['id'] for w, t in search.record_texts(con, admin, 'w.needs_review=1')
                    if all(x in t or x in search.fold(paths.get(w['id'], '')) for x in words)]
             where += ' AND w.id IN (SELECT value FROM json_each(?))'; args.append(json.dumps(ids))
         total = con.execute(f"""SELECT count(*) FROM works w LEFT JOIN work_files wf ON wf.work_id=w.id AND wf.role='primary'
@@ -599,10 +751,12 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.post('/settings/review')
     async def s_review_post(request: Request):
-        need_admin(request)
+        need(request, 's_review')
         f = await request.form()
         g = lambda k: (f.get(k) or '').strip()
         ids = [search.to_int(x) for x in f.getlist('w') if search.to_int(x)]
+        if not sees_all(request):
+            ids = public_ids(ids)
         action = g('action')
         back_url = '/settings/review' + (f"?q={quote(g('q'))}" if g('q') else '')
         if not ids:
@@ -610,6 +764,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
         con = db.get()
         renamed, problems, n = 0, [], 0
         if action == 'delete':
+            need(request, 'delete')
             moved = jobs.delete_works(ids, with_files=bool(f.get('with_files')), user=request.state.user['username'])
             audit(request, 'bulk-delete', 'works', {'ids': ids, 'count': len(ids), 'files_to_bin': moved, 'from': 'review'})
             bust_nav()
@@ -638,7 +793,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
                     sets['type'] = g('set_type')
                 if g('set_form') in config.FORMS:
                     sets['form'] = g('set_form')
-                if g('set_vis') in ('public', 'hidden'):
+                if g('set_vis') in ('public', 'hidden') and sees_all(request):
                     sets['visibility'] = g('set_vis')
             with db.tx() as c:
                 if sets:
@@ -672,7 +827,8 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     # ------------------------------------------------------------ author name variants
     @app.get('/settings/authors', response_class=HTMLResponse)
     def s_authors(request: Request):
-        groups = tools.author_groups(db.get(), use_cache=False)
+        need(request, 's_authors')
+        groups = tools.author_groups(db.get(), sees_all(request), use_cache=False)
         q = tools.fold(request.query_params.get('q') or '')
         shown = [g for g in groups if not q or any(q in tools.fold(n) for n, _ in g['names'])]
         ignored = len(jl(db.setting('author_ignore', '[]')))
@@ -681,7 +837,7 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
 
     @app.post('/settings/authors')
     async def s_authors_post(request: Request):
-        need_admin(request)
+        need(request, 's_authors')
         f = await request.form()
         action = f.get('action')
         variants = [v for v in f.getlist('variant') if v.strip()]
@@ -715,22 +871,24 @@ def register(app, tpl, ctx, need_admin, audit, bust_nav):
     # ------------------------------------------------------------ activity
     @app.get('/settings/activity', response_class=HTMLResponse)
     def s_activity(request: Request):
-        rows = db.get().execute('SELECT * FROM audit ORDER BY id DESC LIMIT 300').fetchall()
-        return page(request, 'activity', rows=rows)
+        need(request, 's_activity')
+        by, pg = request.query_params.get('user') or '', max(1, search.to_int(request.query_params.get('page')) or 1)
+        rows, total = activity.rows(by, pg)
+        return page(request, 'activity', rows=rows, total=total, by=by, users=activity.users(), pg=pg, pages=(total + activity.PER - 1) // activity.PER)
 
-    register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page)
+    register_imports(app, tpl, ctx, can, need, audit, bust_nav, page)
 
 
-def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
+def register_imports(app, tpl, ctx, can, need, audit, bust_nav, page_fn):
     """Uploads (in pieces, so large files pass proxies with a request size limit) and the Imports review page."""
     import secrets, unicodedata
     page = page_fn
+    sees_all = lambda request: can(request, 'private')
 
     def need_uploader(request, meta=None):
-        """Administrators and contributors; an upload that has begun belongs to whoever began it."""
+        """An upload that has begun belongs to whoever began it."""
+        need(request, 's_upload')
         u = request.state.user
-        if not u or u['role'] not in ('admin', 'contributor'):
-            raise HTTPException(403, 'Administrators and contributors only')
         if meta and meta['by'] != u['username']:
             raise HTTPException(403, 'Not your upload')
         return u
@@ -762,7 +920,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             return JSONResponse({'error': f'{ext or "this"} files are not accepted'}, 400)
         if size <= 0 or size > config.UPLOAD_MAX_MB * 1024 * 1024:
             return JSONResponse({'error': f'files up to {config.UPLOAD_MAX_MB} MB'}, 400)
-        disks = [config.STAGING_DIR] + ([config.LIBRARY_ROOT] if user['role'] == 'contributor' else [])
+        disks = [config.STAGING_DIR] + ([config.LIBRARY_ROOT] if user['role'] != 'admin' else [])
         if any(shutil.disk_usage(x).free < size + 512 * 1024 * 1024 for x in disks):
             return JSONResponse({'error': 'not enough free disk space on the server'}, 507)
         uid = secrets.token_hex(12)
@@ -793,12 +951,12 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
         if (d / 'part').stat().st_size != meta['size']:
             return JSONResponse({'error': 'the upload is incomplete'}, 400)
         user = request.state.user
-        if user['role'] == 'contributor':
+        if user['role'] != 'admin':       # through the import folder, marked with the sender's name
             wid, stored = importer.contribute(d / 'part', meta['name'], user['username'])
             shutil.rmtree(d, ignore_errors=True)
             audit(request, 'contribute', f'work:{wid}', stored)
             bust_nav()
-            return JSONResponse({'submitted': True})
+            return JSONResponse({'work': wid} if can(request, 's_imports') else {'submitted': True})
         os.rename(d / 'part', d / meta['name'])
         (d / 'upload.json').unlink()
         wid = importer.intake(f"{files.STAGE}{uid}/{meta['name']}", 'upload', request.state.user['username'], meta['name'])
@@ -812,31 +970,37 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
         shutil.rmtree(d, ignore_errors=True)
         return JSONResponse({'ok': True})
 
-    def import_rows():
-        rows = db.get().execute('''SELECT i.*, w.title, w.subtitle, w.authors, w.year, w.type, w.area, w.vis_after, w.series_index, w.cover,
+    def import_rows(admin):
+        con = db.get()
+        rows = con.execute(f'''SELECT i.*, w.title, w.subtitle, w.authors, w.year, w.type, w.area, w.vis_after, w.series_index, w.cover,
             w.form, w.publisher, w.container, w.volume, w.language,
             s.name series_name, f.filetype, f.size, f.id fid, f.path,
             (SELECT group_concat(t.label, ', ') FROM work_themes wt JOIN themes t ON t.id=wt.theme_id WHERE wt.work_id=w.id) themes
             FROM imports i LEFT JOIN works w ON w.id=i.work_id LEFT JOIN files f ON f.id=i.file_id
-            LEFT JOIN series s ON s.id=w.series_id ORDER BY i.id''').fetchall()
+            LEFT JOIN series s ON s.id=w.series_id {'' if admin else 'WHERE ' + OPEN_IMPORT} ORDER BY i.id''').fetchall()
         out = []
         for r in rows:
             r = dict(r)
             r['authors'] = jl(r['authors'])
             r['warnings'] = json.loads(r['warnings'] or '[]')
+            if not admin:
+                r['warnings'] = open_warnings(r['warnings'])
             r['problems'] = [w[1:] for w in r['warnings'] if w.startswith('!')]
             # what has been filled in since the analysis is no longer mentioned
             settled = [t for t, have in (('no theme matched', r['themes']), ('no subject area', r['area']), ('no author found', r['authors']),
                                          ('no year found', r['year'])) if have]
             r['notes'] = [w for w in r['warnings'] if not w.startswith(('!', *settled))]
             r['details'] = json.loads(r['details'] or '{}')
+            if not admin and r['details'].get('dupe_of') and not public_ids([r['details']['dupe_of']]):
+                del r['details']['dupe_of']
             r['safe'] = r['state'] == 'ready' and not r['problems'] and (r['confidence'] or 0) >= 0.5
             out.append(r)
         return out
 
     @app.get('/settings/imports', response_class=HTMLResponse)
     def s_imports(request: Request):
-        rows, con = import_rows(), db.get()
+        need(request, 's_imports')
+        rows, con = import_rows(sees_all(request)), db.get()
         for r in rows:      # what the bulk edit form shows as the present value of the selected records
             r['now'] = {k: ('; '.join(r[k]) if k == 'authors' else areas_label(r[k]) if k == 'area' else r[k]) or '' for k in
                         ('authors', 'year', 'type', 'form', 'area', 'publisher', 'container', 'volume', 'language', 'series_name', 'vis_after')}
@@ -871,7 +1035,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             sets['form'] = g('form')
         if g('area') == '-' or g('area') in config.AREAS:
             sets['area'] = None if g('area') == '-' else g('area')
-        if g('vis') in ('public', 'hidden'):
+        if g('vis') in ('public', 'hidden') and sees_all(request):
             sets['vis_after'] = g('vis')
         con = db.get()
         known = {r[0] for r in con.execute('SELECT id FROM themes')}
@@ -926,22 +1090,29 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
 
     @app.get('/settings/imports.json')
     def s_imports_json(request: Request):
-        need_admin(request)
+        need(request, 's_imports')
         rows = db.get().execute('SELECT state, count(*) n FROM imports GROUP BY state').fetchall()
         return JSONResponse({r['state']: r['n'] for r in rows})
 
     @app.post('/settings/imports')
     async def s_imports_post(request: Request):
-        need_admin(request)
+        need(request, 's_imports', 's_folder')
         f = await request.form()
         action = f.get('action') or ''
         user = request.state.user['username']
         con = db.get()
         ids = [search.to_int(x) for x in f.getlist('id') if search.to_int(x)]
-        if action == 'folder':
+        admin = sees_all(request)
+        if not admin:
+            mine = {r[0] for r in con.execute(f'SELECT i.id FROM imports i JOIN works w ON w.id=i.work_id WHERE {OPEN_IMPORT}')}
+            ids = [i for i in ids if i in mine]
+        if action != 'folder':
+            need(request, 's_imports')
+        else:
+            need(request, 's_folder')
             n, skipped = importer.scan_import_folder(user)
             audit(request, 'import-folder', config.IMPORT_NAME, f'{n} files')
-            return back('/settings/imports', f'{n} files from {config.IMPORT_NAME} queued' +
+            return back('/settings/imports' if can(request, 's_imports') else '/settings/catalog', f'{n} files from {config.IMPORT_NAME} queued' +
                         (f'; skipped (type not accepted): {", ".join(skipped[:8])}' if skipped else '') if n or skipped
                         else f'No new files in the library folder {config.IMPORT_NAME}')
         if action == 'edit':
@@ -951,7 +1122,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             keep = '/settings/imports' + ('?sel=' + ','.join(map(str, done or ids)) if 0 < len(done or ids) <= 500 else '')
             return back(keep, err or f"{len(done)} {'import' if len(done) == 1 else 'imports'} changed", err=bool(err))
         if action == 'approve_all':
-            ids = [r['id'] for r in import_rows() if r['safe']]
+            ids = [r['id'] for r in import_rows(admin) if r['safe']]
             action = 'approve'
         if action in ('approve', 'reject', 'retry'):
             state = {'approve': 'approve', 'reject': 'reject', 'retry': 'queued'}[action]
@@ -961,7 +1132,7 @@ def register_imports(app, tpl, ctx, need_admin, audit, bust_nav, page_fn):
             return back(f.get('next') or '/settings/imports', f'{n} {verb}' if n else 'Nothing changed (select rows that are ready)')
         if action == 'attach':
             target = search.to_int(f.get('target'))
-            if not target or not con.execute("SELECT 1 FROM works WHERE id=? AND visibility<>'pending'", (target,)).fetchone():
+            if not target or not (con.execute("SELECT 1 FROM works WHERE id=? AND visibility<>'pending'", (target,)).fetchone() if admin else public_ids([target])):
                 return back('/settings/imports', 'Give the number of an existing record to add the file to', err=True)
             importer.queue(ids[:1], 'attach', user, {'attach_to': target})
             return back('/settings/imports', f'Adding the file to record {target} as another version')

@@ -57,23 +57,23 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit">
     <div class="field w6"><h2 id="h-bulk">Edit selected</h2>
       <p class="muted small">Fields left empty stay as they are. To empty a field, type a single “-”. Gray text is what the selected records have now.</p></div>
-    <div class="field w4"><label for="b-authors">Authors <small>one per line, “Family, Given”</small></label><textarea id="b-authors" name="authors" rows="2" data-k="authors"></textarea>
+    <div class="field w4"><label for="b-authors">Authors <small>One per line, “Family, Given”</small></label><textarea id="b-authors" name="authors" rows="2" data-k="authors"></textarea>
       <label class="check"><input type="checkbox" name="editors_only"> These are editors</label></div>
     <div class="field w2"><label for="b-year">Year</label><input id="b-year" name="year" type="text" inputmode="numeric" pattern="-|[0-9]{1,4}" title="A year, or - to empty the field" data-k="year"></div>
     <div class="field w2"><label for="b-type">Type</label><select id="b-type" name="type" data-k="type"><option value=""></option>{% for t in types %}<option>{{ t }}</option>{% endfor %}</select></div>
     <div class="field w2"><label for="b-form">Form</label><select id="b-form" name="form" data-k="form"><option value=""></option><option value="non-fiction">Non-fiction</option><option value="fiction">Fiction</option></select></div>
     <div class="field w2"><label for="b-area">Area</label><select id="b-area" name="area" data-k="area"><option value=""></option>{% for k, v in areas.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}<option value="-">None (Unsorted)</option></select></div>
-    <div class="field"><label for="b-publisher">Publisher / institution</label><input id="b-publisher" name="publisher" type="text" data-k="publisher"></div>
-    <div class="field"><label for="b-container">In (journal, book, proceedings)</label><input id="b-container" name="container" type="text" data-k="container"></div>
+    <div class="field"><label for="b-publisher">Publisher or institution</label><input id="b-publisher" name="publisher" type="text" data-k="publisher"></div>
+    <div class="field"><label for="b-container">In <small>Journal, book or proceedings</small></label><input id="b-container" name="container" type="text" data-k="container"></div>
     <div class="field w2"><label for="b-volume">Volume</label><input id="b-volume" name="volume" type="text" data-k="volume"></div>
     <div class="field w2"><label for="b-language">Language</label><input id="b-language" name="language" type="text" data-k="language"></div>
-    <div class="field w2"><label for="b-vis">Once approved</label><select id="b-vis" name="vis" data-k="vis_after"><option value=""></option><option value="public">Public</option><option value="hidden">Hidden</option></select></div>
+    {% if can('private') %}<div class="field w2"><label for="b-vis">Once approved</label><select id="b-vis" name="vis" data-k="vis_after"><option value=""></option><option value="public">Public</option><option value="hidden">Hidden</option></select></div>{% endif %}
     <div class="field"><label for="b-series">Series</label><select id="b-series" name="series_id" data-k="series_name"><option value=""></option><option value="-">None</option>{% for s in all_series %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
     <div class="field"><label for="b-series-new">New series</label><input id="b-series-new" name="series_new" type="text" placeholder="Name"></div>
     {% macro mode(k) %}<select name="{{ k }}_mode" aria-label="What to do with the present {{ k }}"><option value="add">Add to present {{ k }}</option><option value="replace">Replace present {{ k }}</option></select>{% endmacro %}
-    <div class="field w4"><label for="b-tags">Tags <small>comma separated</small></label><input id="b-tags" name="tags" type="text"></div>
+    <div class="field w4"><label for="b-tags">Tags <small>Comma separated</small></label><input id="b-tags" name="tags" type="text"></div>
     <div class="field w2"><span class="lab" aria-hidden="true">&nbsp;</span>{{ mode('tags') }}</div>
-    <div class="field w4"><label for="b-kw">Keywords <small>comma separated</small></label><input id="b-kw" name="keywords" type="text"></div>
+    <div class="field w4"><label for="b-kw">Keywords <small>Comma separated</small></label><input id="b-kw" name="keywords" type="text"></div>
     <div class="field w2"><span class="lab" aria-hidden="true">&nbsp;</span>{{ mode('keywords') }}</div>
     <details class="field w6 imp-themes"><summary>Themes <span class="muted" id="b-themes-n"></span></summary>
       <div class="imp-mode">{{ mode('themes') }}</div>

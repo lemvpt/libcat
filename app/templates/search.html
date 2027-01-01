@@ -5,7 +5,7 @@
   <p>All fields are optional and combine with AND. Accents are ignored; use “quotes” for a phrase and -word to exclude.</p></header>
 <form class="form adv" method="get" action="/all">
   <div class="field w6 adv-main"><label for="q">Search</label>
-    <div class="adv-q"><input id="q" name="q" type="search" placeholder="Words in the title, authors, keywords{% if admin %}, notes{% endif %} or the text of the first pages" autofocus><button class="btn" type="submit">Search</button></div>
+    <div class="adv-q"><input id="q" name="q" type="search" placeholder="Words in the title, authors, keywords{% if can('private') %}, notes{% endif %} or the text of the first pages" autofocus><button class="btn" type="submit">Search</button></div>
     <span class="inline"><label class="check"><input type="radio" name="in" value="" checked> Everything, including document text</label>
     <label class="check"><input type="radio" name="in" value="meta"> Catalog data only</label></span></div>
 
@@ -48,7 +48,7 @@
       <summary><span>Language</span><span class="sel" data-count></span></summary>
       <div class="checkgrid">{% for l in langs %}<label><input type="checkbox" name="lang" value="{{ l }}"> {{ l }}</label>{% endfor %}</div>
     </details>
-    {% if admin %}
+    {% if can('private') %}
     <details class="adv-d">
       <summary><span>Catalog status</span><span class="sel" data-count></span></summary>
       <div class="checkgrid">

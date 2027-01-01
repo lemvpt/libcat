@@ -1,0 +1,24 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}{{ 'New profile' if new else prof.name }}{% endblock %}
+{% block body %}
+<section class="sec">
+  <p><a href="/settings/profiles">Profiles</a></p>
+  {% if new %}
+  <form class="auto ctl-row" method="get" action="/settings/profiles/new"><label class="small" for="from">Start from</label><select id="from" name="from">{% for p in sources %}<option value="{{ p.key }}" {% if p.key == prof.key %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><button class="btn small ghost nav-apply" type="submit">Use</button></form>
+  {% elif prof.key == 'admin' %}<p>Administrators have every permission, and only they manage accounts and profiles. This profile cannot be changed.</p>
+  {% elif prof.key == 'yearly' %}<p>What the shared yearly login can do. Because many people use it, it never gets settings, editing, hidden records or a reading list.</p>
+  {% else %}<p>{% if users %}Used by {% for x in users %}<a href="/settings/users/{{ x.id }}/access">{{ x.username }}</a>{% if not loop.last %}, {% endif %}{% endfor %}. Changes apply to them at once, except where a person has an exception.{% else %}No account uses this profile.{% endif %}</p>{% endif %}
+</section>
+{% if new or prof.key != 'admin' %}
+<form class="form edit" method="post" action="/settings/profiles/{{ 'new' if new else prof.key }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if new or not prof.builtin %}
+  <section class="fs" aria-label="Name"><div class="field"><label for="pn">Name</label><input id="pn" name="name" type="text" maxlength="40" required value="{{ '' if new else prof.name }}" autocomplete="off"></div></section>
+  {% endif %}
+  {% include 'settings/_perms.html' %}
+  <div class="form-actions"><button class="btn" type="submit">{{ 'Create profile' if new else 'Save profile' }}</button>
+    {% if prof.changed and not new %}<button class="btn ghost" type="submit" name="action" value="delete" data-confirm-btn="Put back the default permissions?">Back to the defaults</button>
+    {% elif not new and not prof.builtin and not users %}<button class="btn danger" type="submit" name="action" value="delete" formnovalidate data-confirm-btn="Delete this profile?">Delete profile</button>{% endif %}</div>
+</form>
+{% endif %}
+{% endblock %}

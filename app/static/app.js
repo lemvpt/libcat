@@ -324,12 +324,8 @@
         d = await r.json();
         if (!r.ok) { fail(d.error || 'failed'); return next(); }
         bar.value = 100; li.classList.add('ok');
-        if (d.submitted) {                                       // a contributor: no record to open yet
-          st.textContent = 'submitted for review';
-          const n = $$('li.ok', list).length;
-          done.textContent = n === 1 ? 'Your file has been submitted for review. It will be in the catalog after approval.'
-            : `Your ${n} files have been submitted for review. They will be in the catalog after approval.`;
-        } else st.innerHTML = `uploaded · <a href="/w/${d.work}">record ${d.work}</a> is being analysed`;
+        if (d.submitted) st.textContent = 'sent for approval';   // no record this user could open
+        else st.innerHTML = `uploaded · <a href="/w/${d.work}">record ${d.work}</a> is being analysed`;
         done.hidden = false;
       } catch (e) { fail('upload failed: ' + e.message); }
       next();
@@ -340,6 +336,16 @@
     ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
     drop.addEventListener('drop', e => add(e.dataTransfer.files));
     window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+  }
+
+  // ---- Permissions: one that needs another can only be ticked with it
+  const needy = $$('input[data-needs]');
+  if (needy.length) {
+    const sync = () => { for (let i = 0; i < 3; i++) needy.forEach(x => {     // a few rounds: a needed one may itself need another
+      const on = $(`input[name=perm][value="${x.dataset.needs}"]`)?.checked;
+      x.disabled = !on; if (!on) x.checked = false;
+    }); };
+    needy[0].form.addEventListener('change', sync); sync();
   }
 
   // ---- Imports: a row's own buttons act on that row only; the page refreshes while files are being worked on

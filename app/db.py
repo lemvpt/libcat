@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE TABLE IF NOT EXISTS work_files (work_id INTEGER, file_id INTEGER, role TEXT, note TEXT,
   PRIMARY KEY (work_id, file_id));
 CREATE TABLE IF NOT EXISTS file_text (file_id INTEGER PRIMARY KEY, text TEXT);
+CREATE TABLE IF NOT EXISTS profiles (key TEXT PRIMARY KEY, name TEXT, perms TEXT);
 CREATE TABLE IF NOT EXISTS series (id INTEGER PRIMARY KEY, name TEXT UNIQUE, kind TEXT, source TEXT);
 CREATE TABLE IF NOT EXISTS themes (id TEXT PRIMARY KEY, label TEXT, form TEXT, keywords TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS work_themes (work_id INTEGER, theme_id TEXT, score INTEGER, source TEXT,
@@ -103,6 +104,7 @@ def init():
     # columns added after first release
     for table, col, decl in [('works', 'updated_at', 'TEXT'), ('files', 'missing', 'INTEGER DEFAULT 0'),
                               ('users', 'kind', "TEXT DEFAULT ''"), ('works', 'vis_after', 'TEXT'), ('users', 'highlight', 'TEXT'),
+                              ('users', 'access', 'TEXT'),
                               ('works', 'url', 'TEXT'), ('works', 'summary', 'TEXT'), ('works', 'cover', 'TEXT')]:
         cols = {r[1] for r in con.execute(f'PRAGMA table_info({table})')}
         if col not in cols:

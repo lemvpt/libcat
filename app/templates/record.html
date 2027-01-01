@@ -3,7 +3,7 @@
 {% block content %}
 {% set primary = (files|selectattr('role', 'equalto', 'primary')|list or files)|first %}
 <article class="rec{% if editing %} editing{% endif %}">
-  {% if admin %}
+  {% if editable %}
   <div class="mode">
     {% include '_msg.html' %}
     <div class="seg" role="group" aria-label="Mode">
@@ -28,7 +28,7 @@
     {% endif %}
     {% if primary and not editing and viewable.get(primary.filetype) %}
     <div class="actions" id="rec-actions">
-      {% if not shared %}{% set st = 'unread' if not pr else 'read' if pr.done else 'reading' %}
+      {% if can('reading') %}{% set st = 'unread' if not pr else 'read' if pr.done else 'reading' %}
       <form class="status {{ st }}" method="post" action="/progress/{{ pr.file_id if pr else primary.id }}/done">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="{{ w.id }}"><input type="hidden" name="done" value="{{ 0 if st == 'read' else 1 }}">
         {% if st == 'reading' %}<i class="fill" style="width:{{ pr.pct }}%"></i><span class="num" role="img" aria-label="{{ pr.pct }}% read">{{ pr.pct }}%</span><button type="submit">Mark as read</button>
@@ -48,7 +48,7 @@
   </header>
 
   <div class="rec-body">
-  {% if admin and imp %}
+  {% if imp %}
   <div class="pending-bar">
     <p><b>Import waiting for approval</b>{% if imp.state not in ('ready', 'error', 'refused') %} · {{ imp.state }}…{% endif %}
       <span class="muted">· from {{ imp.orig_name }} · found by {{ imp_details.source or '—' }}{% if imp_details.ocr %}, text read by OCR{% endif %}{% if imp_details.summary %} · summary from {{ imp_details.summary }}{% endif %}{% if imp.confidence is not none %} · confidence {{ (imp.confidence * 100)|round|int }}%{% endif %}</span></p>
@@ -89,17 +89,17 @@
           <div>
             <span class="role {{ f.role }}">{{ 'Main file' if f.role == 'primary' else f.role }}</span> <span class="pill">{{ f.filetype }}</span>
             {% set opens = viewable.get(f.filetype) and not f.missing and not (primary and f.id == primary.id) %}
-            {% if not shared %}<div class="path" id="path-{{ f.id }}">{% if opens %}<a href="/read/{{ f.id }}" target="_blank" rel="noopener" title="Open this file">{{ f.path }}</a>{% else %}{{ f.path }}{% endif %}</div>
+            {% if can('filenames') %}<div class="path" id="path-{{ f.id }}">{% if opens %}<a href="/read/{{ f.id }}" target="_blank" rel="noopener" title="Open this file">{{ f.path }}</a>{% else %}{{ f.path }}{% endif %}</div>
             {% elif opens %}<div class="path plain"><a href="/read/{{ f.id }}" target="_blank" rel="noopener">Open this file</a></div>{% endif %}
             <div class="info">{{ human_size(f.size) }}{% if f.pages %} · {{ f.pages }} pages{% endif %}{% if f.has_text == 0 and f.filetype == 'pdf' %} · scan{% endif %}{% if f.missing %} · <span class="missing">missing on disk</span>{% endif %}</div>
           </div>
           <div class="acts">
-            {% if admin and not imp and f.role != 'primary' %}
+            {% if can('files') and editable and not imp and f.role != 'primary' %}
             <form method="post" action="/w/{{ w.id }}/main" {% if loss %}data-confirm="Make this the main file? {{ loss }}"{% endif %}><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}">
               <button class="icon-btn copy-btn" type="submit" aria-label="Make this the main file" title="Make this the main file"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16.5V4M4.8 9.2L10 4l5.2 5.2"/></svg></button></form>
             {% endif %}
-            <a class="icon-btn copy-btn" href="/f/{{ f.id }}?dl=1" aria-label="Download {{ f.filetype|upper }}" title="Download"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M5.8 8.6L10 12.8l4.2-4.2M3.5 16.5h13"/></svg></a>
-            {% if admin and w.visibility == 'public' and not f.missing %}
+            {% if can('download') %}<a class="icon-btn copy-btn" href="/f/{{ f.id }}?dl=1" aria-label="Download {{ f.filetype|upper }}" title="Download"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M5.8 8.6L10 12.8l4.2-4.2M3.5 16.5h13"/></svg></a>{% endif %}
+            {% if can('share') and w.visibility == 'public' and not f.missing %}
             <form class="share-form" method="post" action="/share"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="file_id" value="{{ f.id }}">
               <button class="icon-btn copy-btn" type="submit" aria-label="Make a public download link" title="Make a public download link (copied to the clipboard)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14.5" cy="4.5" r="2.2"/><circle cx="5.5" cy="10" r="2.2"/><circle cx="14.5" cy="15.5" r="2.2"/><path d="M7.4 8.9l5.2-3.2M7.4 11.1l5.2 3.2"/></svg></button></form>
             {% endif %}
@@ -123,12 +123,12 @@
         <dt>DOI</dt><dd><a class="ext" href="https://doi.org/{{ doi }}" target="_blank" rel="noopener noreferrer" title="Open the publication's page (via doi.org) in a new tab">{{ doi }}</a></dd>{% endif %}
         {% if w.isbn %}<dt>ISBN</dt><dd>{% for i in w.isbn.split(',') if i.strip() %}{% set n = i|replace('-', '')|replace(' ', '')|upper %}<a class="ext" href="https://openlibrary.org/isbn/{{ n|urlencode }}" target="_blank" rel="noopener noreferrer" title="Open this edition's page at Open Library in a new tab">{{ i.strip() }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
         {% if w.url %}<dt>Source</dt><dd><a class="ext" href="{{ w.url }}" target="_blank" rel="noopener noreferrer" title="Open the original web page in a new tab">{{ w.url|replace('https://', '')|replace('http://', '')|trim('/') }}</a></dd>{% endif %}
-        {% if admin %}<dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
+        {% if can('private') %}<dt>Added</dt><dd>{{ (w.date_added or '')[:10] }}</dd>
         <dt>Cite key</dt><dd>{{ w.citekey }}</dd>{% endif %}
         {% if themes %}<dt>Themes</dt><dd><span class="taglist">{% for t in themes %}<a class="chip" href="/all?theme={{ t.id }}">{{ t.label }}</a>{% endfor %}</span></dd>{% endif %}
         {% if tags %}<dt>Tags</dt><dd><span class="taglist">{% for t in tags %}<a class="chip" href="/all?tag={{ t.id }}">#{{ t.name }}</a>{% endfor %}</span></dd>{% endif %}
         {% set kws = jl(w.keywords) %}{% if kws %}<dt>Keywords</dt><dd>{% for k in kws %}<a href="/all?kw={{ k|urlencode }}">{{ k }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
-        {% if admin and w.notes %}<dt>Notes</dt><dd class="notes">{{ w.notes|linkify }}</dd>{% endif %}
+        {% if can('private') and w.notes %}<dt>Notes</dt><dd class="notes">{{ w.notes|linkify }}</dd>{% endif %}
       </dl>
     </section>
 
@@ -141,7 +141,7 @@
     </section>
     {% endif %}
 
-    {% if admin and history %}
+    {% if history %}
     <section aria-labelledby="h-hist">
       <h2 class="label" id="h-hist">History</h2>
       <ul class="hist">{% for h in history %}<li>{{ h.at[:16]|replace('T', ' ') }} · {{ h.user }} · {{ h.action }} · {{ h.detail[:300] }}</li>{% endfor %}</ul>
@@ -155,63 +155,77 @@
       <h2 id="h-fill">Fill from reference</h2>
       <form class="ctl-row fill-form" data-url="/w/{{ w.id }}/lookup">
         <label class="sr-only" for="fill-q">DOI, ISBN, EAN, ASIN or APA reference</label>
-        <textarea id="fill-q" rows="2" placeholder="Paste a DOI, ISBN, EAN (barcode number), ASIN or Amazon link, or an APA 7 reference"></textarea>
+        <textarea id="fill-q" rows="2" placeholder="DOI, ISBN, EAN, ASIN, APA7, Amazon"></textarea>
         <button class="btn small" type="submit">Look up</button>
       </form>
       <div class="fill-out" hidden></div>
-      <p class="muted small">Only what you paste is sent, to Crossref, Open Library or Google Books; an EAN also to Wikidata or UPCitemdb, an ASIN to Audible, Open Library or Goodreads. Nothing is saved until you press Save.</p>
     </section>
     {% endif %}
-    <form class="form" method="post" action="/w/{{ w.id }}" id="edit-form"{% if loss %} data-loss="{{ loss }}"{% endif %}>
+    <form class="form edit" method="post" action="/w/{{ w.id }}" id="edit-form"{% if loss %} data-loss="{{ loss }}"{% endif %}>
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="field w6"><label for="title">Title</label><input id="title" name="title" type="text" value="{{ w.title or '' }}" required></div>
-      <div class="field w6"><label for="subtitle">Subtitle</label><input id="subtitle" name="subtitle" type="text" value="{{ w.subtitle or '' }}"></div>
-      <div class="field w6"><label for="summary">Summary <small>shown on the record only when filled in</small></label><textarea id="summary" name="summary" rows="6">{{ w.summary or '' }}</textarea></div>
-      <div class="field w4"><label for="authors">Authors <small>one per line, “Family, Given”</small></label><textarea id="authors" name="authors" rows="3">{{ jl(w.authors)|join('\n') }}</textarea>
-        <label class="check"><input type="checkbox" name="editors_only" {% if w.editors_only %}checked{% endif %}> These are editors</label></div>
-      <div class="field w2"><label for="year">Year</label><input id="year" name="year" type="number" min="0" max="2100" value="{{ w.year or '' }}">
-        <label for="edition">Edition</label><input id="edition" name="edition" type="text" value="{{ w.edition or '' }}"></div>
-      <div class="field w2"><label for="type">Type</label><select id="type" name="type">{% for t in types %}<option {% if t == w.type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
-      <div class="field w2"><label for="form">Form</label><select id="form" name="form"><option value="non-fiction" {% if w.form != 'fiction' %}selected{% endif %}>Non-fiction</option><option value="fiction" {% if w.form == 'fiction' %}selected{% endif %}>Fiction</option></select></div>
-      <div class="field w2"><label for="area">Area</label><select id="area" name="area"><option value="">—</option>{% for k, v in areas.items() %}<option value="{{ k }}" {% if k == w.area %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="publisher">Publisher / institution</label><input id="publisher" name="publisher" type="text" value="{{ w.publisher or '' }}"></div>
-      <div class="field"><label for="container">In (journal, book, proceedings)</label><input id="container" name="container" type="text" value="{{ w.container or '' }}"></div>
-      <div class="field w1"><label for="volume">Volume</label><input id="volume" name="volume" type="text" value="{{ w.volume or '' }}"></div>
-      <div class="field w1"><label for="language">Language</label><input id="language" name="language" type="text" value="{{ w.language or '' }}" placeholder="en"></div>
-      <div class="field w2"><label for="doi">DOI</label><input id="doi" name="doi" type="text" value="{{ w.doi or '' }}"></div>
-      <div class="field w2"><label for="isbn">ISBN</label><input id="isbn" name="isbn" type="text" value="{{ w.isbn or '' }}"></div>
-      <div class="field w6"><label for="url">Source link <small>original address of a web page</small></label><input id="url" name="url" type="url" value="{{ w.url or '' }}" placeholder="https://"></div>
-      <div class="field w2"><label for="series_id">Series</label><select id="series_id" name="series_id"><option value="">—</option>{% for s in all_series %}<option value="{{ s.id }}" {% if s.id == w.series_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
-        <input name="series_new" type="text" placeholder="…or new series name" aria-label="New series name"></div>
-      <div class="field w1"><label for="series_index">Number</label><input id="series_index" name="series_index" type="text" value="{{ w.series_index or '' }}"></div>
-      <div class="field w1"><span class="lab">Status</span>
-        <label class="check"><input type="checkbox" name="hidden" {% if w.visibility == 'hidden' %}checked{% endif %}> Hidden</label>
-        <label class="check"><input type="checkbox" name="needs_review" {% if w.needs_review %}checked{% endif %}> Review</label></div>
+      <section class="fs" aria-labelledby="e-title"><h2 id="e-title">Title</h2>
+        <div class="field w6"><label for="title">Title</label><input id="title" name="title" type="text" value="{{ w.title or '' }}" required></div>
+        <div class="field w6"><label for="subtitle">Subtitle</label><input id="subtitle" name="subtitle" type="text" value="{{ w.subtitle or '' }}"></div>
+        <div class="field w6"><label for="authors">Authors <small>One per line, “Family, Given”</small></label><textarea id="authors" name="authors" rows="3">{{ jl(w.authors)|join('\n') }}</textarea>
+          <label class="check"><input type="checkbox" name="editors_only" {% if w.editors_only %}checked{% endif %}> These are editors</label></div>
+        <div class="field w6"><label for="summary">Summary <small>Shown on the record only when filled in</small></label><textarea id="summary" name="summary" rows="6">{{ w.summary or '' }}</textarea></div>
+      </section>
 
-      <fieldset class="field w6"><legend class="lab">Themes</legend>
+      <section class="fs" aria-labelledby="e-pub"><h2 id="e-pub">Publication</h2>
+        <div class="field"><label for="publisher">Publisher or institution</label><input id="publisher" name="publisher" type="text" value="{{ w.publisher or '' }}"></div>
+        <div class="field"><label for="container">In <small>Journal, book or proceedings</small></label><input id="container" name="container" type="text" value="{{ w.container or '' }}"></div>
+        <div class="field w2"><label for="year">Year</label><input id="year" name="year" type="number" min="0" max="2100" value="{{ w.year or '' }}"></div>
+        <div class="field w2"><label for="edition">Edition</label><input id="edition" name="edition" type="text" value="{{ w.edition or '' }}"></div>
+        <div class="field w2"><label for="volume">Volume</label><input id="volume" name="volume" type="text" value="{{ w.volume or '' }}"></div>
+        <div class="field w2"><label for="doi">DOI</label><input id="doi" name="doi" type="text" value="{{ w.doi or '' }}"></div>
+        <div class="field w2"><label for="isbn">ISBN</label><input id="isbn" name="isbn" type="text" value="{{ w.isbn or '' }}"></div>
+        <div class="field w2"><label for="language">Language</label><input id="language" name="language" type="text" value="{{ w.language or '' }}" placeholder="en"></div>
+        <div class="field w6"><label for="url">Source link <small>Original address of a web page</small></label><input id="url" name="url" type="url" value="{{ w.url or '' }}" placeholder="https://"></div>
+      </section>
+
+      <section class="fs" aria-labelledby="e-series"><h2 id="e-series">Series</h2>
+        <div class="field w2"><label for="series_id">Series</label><select id="series_id" name="series_id"><option value="">—</option>{% for s in all_series %}<option value="{{ s.id }}" {% if s.id == w.series_id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
+        <div class="field w2"><label for="series_new">New series <small>Instead of the one chosen</small></label><input id="series_new" name="series_new" type="text" placeholder="Name"></div>
+        <div class="field w2"><label for="series_index">Number in series</label><input id="series_index" name="series_index" type="text" value="{{ w.series_index or '' }}"></div>
+      </section>
+
+      <section class="fs" aria-labelledby="e-class"><h2 id="e-class">Classification</h2>
+        <div class="field w2"><label for="form">Form</label><select id="form" name="form"><option value="non-fiction" {% if w.form != 'fiction' %}selected{% endif %}>Non-fiction</option><option value="fiction" {% if w.form == 'fiction' %}selected{% endif %}>Fiction</option></select></div>
+        <div class="field w2"><label for="type">Type</label><select id="type" name="type">{% for t in types %}<option {% if t == w.type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+        <div class="field w2"><label for="area">Area</label><select id="area" name="area"><option value="">—</option>{% for k, v in areas.items() %}<option value="{{ k }}" {% if k == w.area %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+        <div class="field w6"><label for="tags">Tags <small>Comma separated; new tags are created</small></label>
+          <input id="tags" name="tags" type="text" list="taglist-all" value="{{ tags|map(attribute='name')|join(', ') }}">
+          <datalist id="taglist-all">{% for t in all_tags %}<option value="{{ t }}">{% endfor %}</datalist></div>
+        <div class="field w6"><label for="keywords">Keywords <small>Comma separated</small></label><input id="keywords" name="keywords" type="text" value="{{ jl(w.keywords)|join(', ') }}"></div>
+      </section>
+
+      <section class="fs" aria-labelledby="e-themes"><h2 id="e-themes">Themes</h2>
         {% set mine = themes|map(attribute='id')|list %}
         {% for group, label in (('non-fiction', 'Non-fiction'), ('fiction', 'Fiction genres')) %}
-        <p class="nav-sub">{{ label }}</p>
-        <div class="checkgrid">{% for t in all_themes if t.form == group %}<label><input type="checkbox" name="theme" value="{{ t.id }}" {% if t.id in mine %}checked{% endif %}> {{ t.label }}</label>{% endfor %}</div>
+        <fieldset class="field w6"><legend class="lab">{{ label }}</legend>
+          <div class="checkgrid">{% for t in all_themes if t.form == group %}<label><input type="checkbox" name="theme" value="{{ t.id }}" {% if t.id in mine %}checked{% endif %}> {{ t.label }}</label>{% endfor %}</div></fieldset>
         {% endfor %}
-        <input name="theme_new" type="text" placeholder="Add a new theme…" aria-label="New theme" style="margin-top:var(--s1);max-width:360px">
-      </fieldset>
-      <div class="field w6"><label for="tags">Tags <small>comma separated; new tags are created</small></label>
-        <input id="tags" name="tags" type="text" list="taglist-all" value="{{ tags|map(attribute='name')|join(', ') }}">
-        <datalist id="taglist-all">{% for t in all_tags %}<option value="{{ t }}">{% endfor %}</datalist></div>
-      <div class="field w6"><label for="keywords">Keywords <small>comma separated</small></label><input id="keywords" name="keywords" type="text" value="{{ jl(w.keywords)|join(', ') }}"></div>
-      <div class="field w6"><label for="notes">Notes</label><textarea id="notes" name="notes" rows="3">{{ w.notes or '' }}</textarea></div>
+        <div class="field"><label for="theme_new">New theme <small>Created and added to this record</small></label><input id="theme_new" name="theme_new" type="text" placeholder="Name"></div>
+      </section>
 
       {% if files %}
-      <fieldset class="field w6"><legend class="lab">File roles</legend>
-        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Main</th><th>Role</th><th>File</th></tr></thead><tbody>
+      <section class="fs" aria-labelledby="e-roles"><h2 id="e-roles">File roles</h2>
+        <div class="tbl-wrap field w6"><table class="tbl roles"><thead><tr><th>Main</th><th>Role</th><th>File</th></tr></thead><tbody>
         {% for f in files %}<tr>
           <td><input type="radio" name="primary" value="{{ f.id }}" {% if f.role == 'primary' %}checked{% endif %} aria-label="Make main file"></td>
           <td><select name="role_{{ f.id }}" aria-label="Role">{% for r in ('primary', 'alternative', 'part', 'ancillary') %}<option {% if r == f.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></td>
           <td class="wrap">{{ f.path }}</td></tr>{% endfor %}
         </tbody></table></div>
-      </fieldset>
+      </section>
       {% endif %}
+
+      <section class="fs" aria-labelledby="e-status"><h2 id="e-status">{{ 'Notes and status' if can('private') else 'Status' }}</h2>
+        {% if can('private') %}<div class="field w6"><label for="notes">Notes <small>Not shown to readers</small></label><textarea id="notes" name="notes" rows="3">{{ w.notes or '' }}</textarea></div>{% endif %}
+        <div class="field w6 checks">
+          {% if can('private') %}<label class="check"><input type="checkbox" name="hidden" {% if w.visibility == 'hidden' or w.visibility == 'pending' and w.vis_after == 'hidden' %}checked{% endif %}> Hidden record</label>{% endif %}
+          <label class="check"><input type="checkbox" name="needs_review" {% if w.needs_review %}checked{% endif %}> Marked for review</label></div>
+      </section>
+
       <div class="form-actions">
         <button class="btn" type="submit">Save</button>
         {% if imp and imp.state in ('ready', 'error') %}<button class="btn" type="submit" name="then" value="approve">Save and approve</button>{% endif %}
@@ -219,10 +233,10 @@
       </div>
     </form>
 
-    {% if not imp %}
-    <section class="box" aria-labelledby="h-fileops">
+    {% if not imp and can('files') %}
+    <section class="fs ops" aria-labelledby="h-fileops">
       <h2 id="h-fileops">Files on disk</h2>
-      <p class="muted" style="font-size:14px">Renaming follows the library convention, <i>Author - Year - Title</i>, in the same folder. Moving to the BIN puts the file in <code>{{ '_BIN' }}/deleted from website/</code>, where it can be restored until the BIN is emptied.</p>
+      <p class="muted small">Renaming follows the library convention, <i>Author - Year - Title</i>, in the same folder. Moving to the BIN puts the file in <code>{{ '_BIN' }}/deleted from website/</code>, where it can be restored until the BIN is emptied.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>File</th><th>Standard name</th><th></th></tr></thead><tbody>
       {% for f in files %}<tr>
         <td class="wrap">{{ f.path }}{% if f.missing %} <span class="bad">missing</span>{% endif %}</td>
@@ -236,10 +250,10 @@
       <div class="inline">
         <form method="post" action="/w/{{ w.id }}/files" data-confirm="Rename all files of this record to the standard name?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small ghost" name="action" value="rename_all">Rename all to standard</button></form>
       </div>
-      <form method="post" action="/w/{{ w.id }}/files" class="inline"{% if loss %} data-loss="{{ loss }}"{% endif %}>
+      <h3 class="lab" id="h-attach">Attach a file</h3>
+      <form method="post" action="/w/{{ w.id }}/files" class="inline" aria-labelledby="h-attach"{% if loss %} data-loss="{{ loss }}"{% endif %}>
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="attach">
-        <label for="attach" class="faint">Attach a file by its path</label>
-        <input id="attach" name="path" type="text" placeholder="Art/Some file.pdf" required pattern=".*[^\s\/].*" title="The path of a file in the library, such as Art/Some file.pdf" style="min-width:280px;flex:1">
+        <input id="attach" name="path" aria-label="Path in the library" type="text" placeholder="Art/Some file.pdf" required pattern=".*[^\s\/].*" title="The path of a file in the library, such as Art/Some file.pdf" style="min-width:280px;flex:1">
         <select name="role" aria-label="Role"><option>alternative</option><option>primary</option><option>part</option><option>ancillary</option></select>
         <label class="check"><input type="checkbox" name="rename" value="1" checked> Rename to the standard name</label>
         <button class="btn small ghost" type="submit">Attach</button>
@@ -247,8 +261,8 @@
     </section>
     {% endif %}
 
-    {% if not imp %}
-    <section class="box danger-zone" aria-labelledby="h-del">
+    {% if not imp and can('delete') %}
+    <section class="fs ops" aria-labelledby="h-del">
       <h2 id="h-del">Delete record</h2>
       <form method="post" action="/w/{{ w.id }}/delete" class="inline" data-confirm="Delete this record?">
         <input type="hidden" name="csrf" value="{{ csrf }}">

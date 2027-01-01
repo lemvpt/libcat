@@ -63,12 +63,17 @@ def schedule_csv(delay=5):
     _csv_timer.start()
 
 
-def files_csv():
+def files_csv(public=False):
+    """Every file (header, rows); public: only those of public records."""
     con = db.connect()
     header = ['id', 'work_id', 'work_citekey', 'role', 'path', 'filetype', 'size', 'pages', 'has_text', 'sha256', 'date_added', 'missing']
     rows = [list(r) for r in con.execute('''SELECT f.id, wf.work_id, w.citekey, wf.role, f.path, f.filetype, f.size, f.pages, f.has_text,
         f.sha256, f.date_added, f.missing FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id LEFT JOIN works w ON w.id=wf.work_id
-        WHERE coalesce(w.visibility,'') <> 'pending' AND f.path NOT LIKE '@staging/%' ORDER BY f.path''')]
+        WHERE coalesce(w.visibility,'') <> 'pending' AND f.path NOT LIKE '@staging/%'
+        ''' + ("AND w.visibility='public' " if public else '') + 'ORDER BY f.path')]
+    if public:      # the cite key is for administrators, as in works.csv
+        i = header.index('work_citekey')
+        header, rows = header[:i] + header[i + 1:], [r[:i] + r[i + 1:] for r in rows]
     con.close()
     return header, rows
 

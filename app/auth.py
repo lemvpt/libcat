@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from fastapi import Request
-from . import config, db
+from . import access, config, db
 
 ph = PasswordHasher()
 COOKIE = 'ler_session'
@@ -105,15 +105,14 @@ def set_cookie(resp, token):
                     secure=config.COOKIE_SECURE, samesite='lax', path='/')
 
 
-ROLES = ('reader', 'contributor', 'admin')      # a contributor is a reader who can also send files for approval
 
 
 def create_user(username, password, role='reader'):
     username = username.strip()
     if not username or len(username) > 64:
         raise ValueError('invalid username')
-    if role not in ROLES:
-        raise ValueError('role must be one of: ' + ', '.join(ROLES))
+    if role not in {p['key'] for p in access.assignable()}:
+        raise ValueError('unknown profile')
     if YEAR_NAME.fullmatch(username):
         raise ValueError('four-digit names are reserved for the yearly subscription')
     with db.tx() as c:

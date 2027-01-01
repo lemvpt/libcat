@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
-{% set fname = (w.title if w else 'File') ~ '.' ~ f.filetype if shared else f.name %}{# the shared yearly login doesn't see file names #}
+{% set fname = (w.title if w else 'File') ~ '.' ~ f.filetype if not can('filenames') else f.name %}
 <title>{{ w.title if w else fname }} · {{ site }}</title>
 <script src="/static/theme.js"></script>
 {% if kind == 'pdf' %}<link rel="stylesheet" href="/static/vendor/pdfjs/pdf_viewer.css?v={{ av }}">
 {% endif %}{% include '_look.html' %}
 </head>
 <body class="reader-page">
-<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ fname }}" data-size="{{ f.size or 0 }}"{% if not shared %} data-track="1" data-csrf="{{ csrf }}"{% if pos and pos.loc %} data-loc="{{ pos.loc }}" data-frac="{{ pos.frac }}"{% endif %}{% endif %}>
+<div class="reader" data-kind="{{ kind }}" data-file="{{ f.id }}" data-url="/f/{{ f.id }}" data-name="{{ fname }}" data-size="{{ f.size or 0 }}"{% if can('reading') %} data-track="1" data-csrf="{{ csrf }}"{% if pos and pos.loc %} data-loc="{{ pos.loc }}" data-frac="{{ pos.frac }}"{% endif %}{% endif %}>
   <div class="reader-bar">
     <a href="{{ '/w/' ~ w.id if w else '/' }}" aria-label="Back to the record">←</a>
     <span class="t">{{ w.title if w else fname }}</span>
@@ -37,9 +37,9 @@
       <button class="btn small ghost" type="button" id="find-btn" aria-expanded="false" aria-controls="find-panel">Find</button>
       <button class="btn small ghost" type="button" id="fs-btn" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/></svg></button>
     </span>
-    <a class="btn small ghost" href="/f/{{ f.id }}" target="_blank" rel="noopener" title="Open in the browser's own viewer, for printing">Print view</a>
+    {% if can('download') %}<a class="btn small ghost" href="/f/{{ f.id }}" target="_blank" rel="noopener" title="Open in the browser's own viewer, for printing">Print view</a>{% endif %}
     {% endif %}
-    <a class="btn small ghost" href="/f/{{ f.id }}?dl=1">Download</a>
+    {% if can('download') %}<a class="btn small ghost" href="/f/{{ f.id }}?dl=1">Download</a>{% endif %}
   </div>
   <div class="reader-stage" id="stage">
     {% if kind == 'pdf' %}

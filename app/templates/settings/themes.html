@@ -3,7 +3,7 @@
 {% block body %}
 {% set pencil %}<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z"/><path d="M11.5 5.5l3 3"/></svg>{% endset %}
 <section class="sec" id="themes">
-  <p>Themes are the subject categories in the navigation; fiction themes are shown as genres. Each theme has keywords that “Assign themes” (Catalog › Maintenance) uses to suggest themes for new records. A keyword starting with <code>=</code> only matches exactly.</p>
+  <p>Themes are the subject categories in the navigation; fiction themes are shown as genres. Each theme has keywords that the analysis of new files{% if can('s_maintenance') %} and “Assign themes” (Catalog › Maintenance){% endif %} use{% if not can('s_maintenance') %}s{% endif %} to suggest themes for new records. A keyword starting with <code>=</code> only matches exactly.</p>
   {% set new = request.query_params.get('new') %}
   <div class="ctl-row">
     <a class="btn small" href="/settings/themes?new=1" role="button" data-toggle="#new-theme" aria-controls="new-theme" aria-expanded="{{ 'true' if new else 'false' }}">+ New theme</a>
@@ -29,7 +29,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ t.id }}">
           <div class="field w4"><label for="l-{{ t.id }}">Name</label><input id="l-{{ t.id }}" name="label" type="text" value="{{ t.label }}"></div>
           <div class="field w2"><label for="f-{{ t.id }}">Applies to</label><select id="f-{{ t.id }}" name="form"><option value="non-fiction" {% if t.form != 'fiction' %}selected{% endif %}>Non-fiction</option><option value="fiction" {% if t.form == 'fiction' %}selected{% endif %}>Fiction (genre)</option></select></div>
-          <div class="field w6"><label for="k-{{ t.id }}">Keywords <small>comma separated</small></label><textarea id="k-{{ t.id }}" name="keywords" rows="3">{{ jl(t.keywords)|join(', ') }}</textarea></div>
+          <div class="field w6"><label for="k-{{ t.id }}">Keywords <small>Comma separated</small></label><textarea id="k-{{ t.id }}" name="keywords" rows="3">{{ jl(t.keywords)|join(', ') }}</textarea></div>
           <div class="form-actions"><button class="btn small" name="action" value="save">Save</button><a class="btn small ghost" href="/settings/themes#t-{{ t.id }}">Cancel</a>
             <span style="flex:1"></span>
             <span class="inline"><select name="into" aria-label="Merge into"><option value="">Merge into…</option>{% for o in themes if o.id != t.id %}<option value="{{ o.id }}">{{ o.label }}</option>{% endfor %}</select><button class="btn small ghost" name="action" value="merge">Merge</button></span>

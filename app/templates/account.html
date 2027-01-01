@@ -2,7 +2,7 @@
 {% block title %}Account · {{ site }}{% endblock %}
 {% block content %}
 <header class="head"><h1>{{ user.username }}</h1>
-  <p>{% if shared %}Shared reader access · valid until 31 December {{ user.username }}{% else %}{{ 'Administrator' if admin else 'Contributor' if contributor else 'Reader' }} · last sign-in {{ (user.last_login or '')[:16]|replace('T', ' ') }}{% endif %}</p></header>
+  <p>{% if shared %}Shared reader access · valid until 31 December {{ user.username }}{% else %}{{ profile }} · last sign-in {{ (user.last_login or '')[:16]|replace('T', ' ') }}{% endif %}</p></header>
 {% include '_msg.html' %}
 {% if not shared %}
 <section class="sec">
@@ -20,14 +20,16 @@
   <form class="form" method="post" action="/account" style="max-width:520px">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field w6"><label for="c">Current password</label><input id="c" name="current" type="password" autocomplete="current-password" required></div>
-    <div class="field w6"><label for="n">New password <small>10 characters or more</small></label><input id="n" name="new" type="password" autocomplete="new-password" minlength="10" required></div>
+    <div class="field w6"><label for="n">New password <small>At least 10 characters</small></label><input id="n" name="new" type="password" autocomplete="new-password" minlength="10" required></div>
     <div class="field w6"><label for="n2">Repeat new password</label><input id="n2" name="new2" type="password" autocomplete="new-password" minlength="10" required></div>
     <div class="form-actions"><button class="btn" type="submit">Change password</button></div>
   </form>
 </section>
+{% if can('export', 's_export') %}
 <section class="sec">
   <h2>Export</h2>
-  <div class="inline"><a class="btn small ghost" href="/export/works.csv">Download the catalog (CSV)</a>{% if admin %}<a class="btn small ghost" href="/export/files.csv">Files (CSV)</a>{% endif %}</div>
+  <div class="inline">{% if can('export') %}<a class="btn small ghost" href="/export/works.csv">Download the catalog (CSV)</a>{% endif %}{% if can('s_export') %}<a class="btn small ghost" href="/export/files.csv">Files (CSV)</a>{% endif %}</div>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

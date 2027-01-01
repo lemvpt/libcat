@@ -4,14 +4,45 @@
 <section class="sec">
   <div class="stats">
     <a href="/all"><span class="n num">{{ '{:,}'.format(stats.works) }}</span><span>Records</span></a>
-    <a href="/settings/review"><span class="n num">{{ scount.review }}</span><span>Need review</span></a>
-    <a href="/all?vis=hidden"><span class="n num">{{ stats.hidden }}</span><span>Hidden records</span></a>
-    <a href="/folders"><span class="n num">{{ '{:,}'.format(stats.files) }}</span><span>Files</span></a>
-    <a href="/settings/unlinked"><span class="n num">{{ scount.unlinked }}</span><span>Unlinked files</span></a>
-    <a href="/settings/missing"><span class="n num">{{ scount.missing }}</span><span>Missing files</span></a>
-    <a href="/settings/authors"><span class="n num">{{ scount.authors }}</span><span>Author names to check</span></a>
-    <a href="/settings/users"><span class="n num">{{ stats.users }}</span><span>Users</span></a>
-    <a href="/settings/log?level=ERROR"><span class="n num">{{ scount.errors }}</span><span>Errors, last 7 days</span></a>
+    {% if can('s_review') %}<a href="/settings/review"><span class="n num">{{ scount.review }}</span><span>Need review</span></a>{% endif %}
+    {% if can('private') %}<a href="/all?vis=hidden"><span class="n num">{{ stats.hidden }}</span><span>Hidden records</span></a>{% endif %}
+    {% if can('folders') %}<a href="/folders"><span class="n num">{{ '{:,}'.format(stats.files) }}</span><span>Files</span></a>{% endif %}
+    {% if can('s_unlinked') %}<a href="/settings/unlinked"><span class="n num">{{ scount.unlinked }}</span><span>Unlinked files</span></a>{% endif %}
+    {% if can('s_missing') %}<a href="/settings/missing"><span class="n num">{{ scount.missing }}</span><span>Missing files</span></a>{% endif %}
+    {% if can('s_authors') %}<a href="/settings/authors"><span class="n num">{{ scount.authors }}</span><span>Author names to check</span></a>{% endif %}
+    {% if admin %}<a href="/settings/users"><span class="n num">{{ stats.users }}</span><span>Users</span></a>{% endif %}
+    {% if can('s_log') %}<a href="/settings/log?level=ERROR"><span class="n num">{{ scount.errors }}</span><span>Errors, last 7 days</span></a>{% endif %}
   </div>
 </section>
+
+{% if act %}
+<section class="sec act" id="activity">
+  <h2>Activity</h2>
+  <form class="auto act-tools" method="get" action="/settings#activity">
+    <div class="ctl-row"><label class="small" for="ap">Period</label><select id="ap" name="period">{% for k, l in act.periods %}<option value="{{ k }}" {% if k == act.period %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="ctl-row"><label class="small" for="aw">User</label><select id="aw" name="user"><option value="">All users</option>{% for u in act.users %}<option {% if u == act.user %}selected{% endif %}>{{ u }}</option>{% endfor %}{% if act.user and act.user not in act.users %}<option selected>{{ act.user }}</option>{% endif %}</select></div>
+    <button class="btn small ghost nav-apply" type="submit">Show</button>
+    <a class="linkish small" href="/settings/activity{% if act.user %}?user={{ act.user|urlencode }}{% endif %}">{{ 'Activity history of ' ~ act.user if act.user else 'Activity history' }}</a>
+  </form>
+
+  {% if act.total %}
+  {% set fmt = '{:,}'.format %}
+  <figure class="chart">
+    <figcaption><b>{{ fmt(act.total) }} {{ 'change' if act.total == 1 else 'changes' }}</b> <span class="muted">per {{ act.step }}</span></figcaption>
+    <div class="cols" aria-hidden="true">
+      <div class="axis"><span>{{ fmt(act.top) }}</span><span>{{ fmt(act.top // 2) }}</span><span>0</span></div>
+      <div class="plot">{% for b in act.bars %}<div class="col"><i style="height:{{ (100 * b.n / act.top)|round(2) }}%"{% if b.n %} class="some"{% endif %}></i>{% if b.tick %}<span class="tick">{{ b.short }}</span>{% endif %}<span class="tip"><b>{{ fmt(b.n) }}</b> {{ b.label }}</span></div>{% endfor %}</div>
+    </div>
+    <details class="chart-tbl"><summary>Show as a table</summary>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>{{ act.step|capitalize }}</th><th class="num">Changes</th></tr></thead><tbody>{% for b in act.bars|reverse if b.n %}<tr><td>{{ b.label }}</td><td class="num">{{ fmt(b.n) }}</td></tr>{% endfor %}</tbody></table></div></details>
+  </figure>
+  <div class="act-two">
+    {% for title, rows in (('By kind', act.kinds), ('By user', act.people)) %}{% set most = rows[0][1] %}
+    <figure class="chart"><figcaption><b>{{ title }}</b></figcaption>
+      <ul class="hbars">{% for name, n in rows %}<li><span class="name">{% if title == 'By user' %}<a href="/settings/activity?user={{ name|urlencode }}" title="Activity history of {{ name }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</span><span class="bar"><i style="width:{{ (100 * n / most)|round(2) }}%"></i></span><span class="num">{{ fmt(n) }}</span></li>{% endfor %}</ul></figure>
+    {% endfor %}
+  </div>
+  {% else %}<p class="balloon">No changes in this period.</p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

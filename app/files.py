@@ -173,6 +173,12 @@ def area_folders():
     return [(f'{c} {n}', n) for c, n in config.AREAS.items()] + [('99 ' + config.UNSORTED, config.UNSORTED)]
 
 
+def private(path):
+    """In the subject folder of personal documents."""
+    name = config.AREAS['90'].casefold()
+    return not {f'90 {name}', name}.isdisjoint((path or '').casefold().split('/'))
+
+
 def area_folder(code):
     """The subject folder's name. A library that still has the numbered folder keeps using it until
     Settings › Maintenance › Remove folder numbers has run, so one subject never gets two folders."""

@@ -1,0 +1,11 @@
+{# the permissions as check boxes: groups, on = those ticked, base = what the profile gives (marks the differences) or None #}
+{% for title, items in groups %}
+<section class="fs" aria-labelledby="g{{ loop.index }}"><h2 id="g{{ loop.index }}">{{ title }}</h2>
+  <div class="perms">
+    {% for key, label, hint, needs in items %}
+    <label class="perm"{% if base is not none %} data-base="{{ 1 if key in base else 0 }}"{% endif %}><input type="checkbox" name="perm" value="{{ key }}"{% if needs %} data-needs="{{ needs }}"{% endif %} {% if key in on %}checked{% endif %}>
+      <span><b>{{ label }}</b>{% if base is not none %} <i class="differs">{{ 'removed' if key in base else 'added' }}</i>{% endif %}{% if hint or needs %}<small>{{ hint }}{% if needs %}{{ '. ' if hint }}Needs “{{ labels[needs] }}”{% endif %}</small>{% endif %}</span></label>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}

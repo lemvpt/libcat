@@ -1,0 +1,15 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Profiles{% endblock %}
+{% block body %}
+<section class="sec">
+  <div class="listbar">
+    <p>A profile says what an account can open and do. Each account has one; exceptions for a single person are set under <a href="/settings/users">Accounts</a>.</p>
+    <a class="btn small" href="/settings/profiles/new">+ New profile</a>
+  </div>
+  <div class="tbl-wrap"><table class="tbl profiles">
+    <thead><tr><th>Profile</th><th class="num">Accounts</th><th class="num">Permissions</th><th></th></tr></thead>
+    <tbody>{% for p in profiles %}<tr><td><b>{{ p.name }}</b>{% if p.changed %} <span class="faint">(changed)</span>{% endif %}</td><td class="num">{{ n.get(p.key, 0) }}</td><td class="num">{{ 'all' if p.key == 'admin' else p.perms|length ~ ' of ' ~ all_n }}</td>
+      <td class="act"><div class="ctl-row end"><a class="btn small ghost" href="/settings/profiles/new?from={{ p.key }}" {% if p.key == 'yearly' %}hidden{% endif %}>Copy</a><a class="btn small ghost" href="/settings/profiles/{{ p.key }}">{{ 'Open' if p.key == 'admin' else 'Edit' }}</a></div></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

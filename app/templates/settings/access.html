@@ -1,0 +1,22 @@
+{% extends 'settings/_layout.html' %}
+{% block heading %}Access of {{ u.username }}{% endblock %}
+{% block body %}
+<section class="sec">
+  <p><a href="/settings/users">Accounts</a> · <a href="/settings/activity?user={{ u.username|urlencode }}">Activity</a></p>
+  <form class="ctl-row" method="post" action="/settings/users"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><input type="hidden" name="action" value="role"><input type="hidden" name="next" value="access">
+    <label class="small" for="pr">Profile</label><select id="pr" name="role">{% for p in profiles %}<option value="{{ p.key }}" {% if p.key == u.role %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select>
+    <button class="btn small" type="submit">Set profile</button></form>
+  {% if u.role == 'admin' %}
+  <p>Administrators have every permission, and only they manage accounts and profiles. To give this person less, set another profile first.</p>
+  {% else %}
+  <p>{{ u.username }} has what the profile <a href="/settings/profiles/{{ prof.key }}">{{ prof.name }}</a> gives, except where you change it here. These exceptions are for this person only, stay when the profile changes, and apply at once.</p>
+  {% endif %}
+</section>
+{% if u.role != 'admin' %}
+<form class="form edit" method="post" action="/settings/users/{{ u.id }}/access">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="role" value="{{ u.role }}">
+  {% include 'settings/_perms.html' %}
+  <div class="form-actions"><button class="btn" type="submit">Save access</button>{% if some %}<button class="btn ghost" type="submit" name="action" value="reset">Back to the profile</button>{% endif %}</div>
+</form>
+{% endif %}
+{% endblock %}

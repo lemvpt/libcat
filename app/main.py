@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 from markupsafe import Markup, escape
 
-from . import auth, cite, config, db, files, importer, palette, reading, reminder, search, jobs, tools
+from . import access, auth, cite, config, db, files, importer, palette, reading, reminder, search, jobs, tools
 from .db import jl
 
 VERSION = '1.0.0'
@@ -155,19 +155,73 @@ def no_shared(request):
         raise HTTPException(403, 'Not available with the shared yearly login')
 
 
+def perms(request):
+    """What the signed-in user may do (access.py), read once per request."""
+    if not hasattr(request.state, 'perms'):
+        request.state.perms = access.of_user(request.state.user) if request.state.user else frozenset()
+    return request.state.perms
+
+
+def can(request, *keys):
+    """Has the user any of these permissions?"""
+    return not perms(request).isdisjoint(keys)
+
+
+def need(request, *keys):
+    if not can(request, *keys):
+        raise HTTPException(403, 'Your account does not have access to this')
+
+
 def is_admin(request):
     u = request.state.user
-    return bool(u and u['role'] == 'admin')
-
-
-def is_contributor(request):
-    u = request.state.user
-    return bool(u and u['role'] == 'contributor')
+    return bool(u and u['role'] == 'admin' and not auth.is_shared(u))
 
 
 def need_admin(request):
+    """Accounts and profiles only; everything else goes by permission."""
     if not is_admin(request):
         raise HTTPException(403, 'Administrators only')
+
+
+def sees_all(request):
+    """Hidden records, notes and history."""
+    return can(request, 'private')
+
+
+def reader_of(request):
+    """The user whose reading is remembered, or None."""
+    return request.state.user if can(request, 'reading') and not is_shared(request) else None
+
+
+def open_import(w):
+    """An import waiting for approval that is not proposed as hidden."""
+    return w['visibility'] == 'pending' and w['vis_after'] != 'hidden'
+
+
+def visible(request, w):
+    if w['visibility'] == 'pending':
+        return can(request, 's_imports') and (open_import(w) or sees_all(request))
+    return w['visibility'] == 'public' or sees_all(request)
+
+
+def can_edit(request, w):
+    """Imports are edited by whoever approves them, the rest of the catalog with the permission to edit."""
+    return visible(request, w) and can(request, 's_imports' if w['visibility'] == 'pending' else 'edit')
+
+
+def need_edit(request, wid):
+    w = get_work(request, wid)
+    if not can_edit(request, w):
+        raise HTTPException(403, 'Your account cannot edit this record')
+    return w
+
+
+def may_take_file(request, f):
+    """May this catalogued file be attached to another record? Not one that only hidden records or the Personal folder hold."""
+    if sees_all(request):
+        return True
+    return not files.private(f['path']) and not db.get().execute(
+        "SELECT 1 FROM work_files wf JOIN works w ON w.id=wf.work_id WHERE wf.file_id=? AND w.visibility<>'public'", (f['id'],)).fetchone()
 
 
 def audit(request, action, target, detail=''):
@@ -267,12 +321,12 @@ def bust_nav():
 
 
 def ctx(request, **kw):
-    admin = is_admin(request)
-    base = dict(request=request, user=request.state.user, admin=admin, contributor=is_contributor(request), shared=is_shared(request), csrf=(request.state.sess['csrf'] if request.state.sess else ''),
+    admin = sees_all(request)
+    base = dict(request=request, user=request.state.user, admin=is_admin(request), can=lambda *k: can(request, *k), settings_on=can(request, *access.SETTINGS), shared=is_shared(request), csrf=(request.state.sess['csrf'] if request.state.sess else ''),
                 site=db.setting('site_title', config.SITE_TITLE), areas=config.AREAS, version=VERSION, av=asset_v(),
                 nav=nav_data(admin) if request.state.user else None, params=params_of(request), qs=qs,
                 authors_short=authors_short, display_name=display_name, human_size=human_size, jl=jl,
-                viewable=config.VIEWABLE, reading_n=reading.count(request.state.user, admin))
+                viewable=config.VIEWABLE, reading_n=reading.count(reader_of(request), admin))
     base.update(kw)
     return base
 
@@ -280,7 +334,7 @@ def ctx(request, **kw):
 def get_work(request, wid):
     w = db.get().execute('''SELECT w.*, s.name series_name, s.kind series_kind FROM works w
                             LEFT JOIN series s ON s.id=w.series_id WHERE w.id=?''', (wid,)).fetchone()
-    if not w or (w['visibility'] != 'public' and not is_admin(request)):
+    if not w or not visible(request, w):
         raise HTTPException(404, 'Not found')
     return w
 
@@ -290,11 +344,9 @@ def get_file(request, fid):
     f = con.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
     if not f:
         raise HTTPException(404, 'Not found')
-    if not is_admin(request):
-        ok = con.execute('''SELECT 1 FROM work_files wf JOIN works w ON w.id=wf.work_id
-                            WHERE wf.file_id=? AND w.visibility='public' ''', (fid,)).fetchone()
-        if not ok:
-            raise HTTPException(404, 'Not found')
+    works = con.execute('SELECT w.visibility, w.vis_after FROM work_files wf JOIN works w ON w.id=wf.work_id WHERE wf.file_id=?', (fid,)).fetchall()
+    if not (any(visible(request, w) for w in works) if works else can(request, 's_unlinked') and (sees_all(request) or not files.private(f['path']))):
+        raise HTTPException(404, 'Not found')
     return f
 
 
@@ -352,18 +404,18 @@ def logout(request: Request):
 # ---------------------------------------------------------------- browse / search
 @app.get('/', response_class=HTMLResponse)
 def dashboard(request: Request):
-    """The first page: what the user is reading, the latest records and, for administrators, what needs attention."""
+    """The first page: what the user is reading, the latest records, and for whoever has settings the totals and what needs attention."""
     if request.url.query:       # the catalog was here before: old links and bookmarks still work
         return RedirectResponse(f'/all?{request.url.query}', 307)
-    if is_shared(request):      # the yearly login starts at the whole catalog
+    if not can(request, 'dashboard'):
         return RedirectResponse('/all', 303)
-    user, admin = request.state.user, is_admin(request)
-    now, progress = reading.current(user, admin)
+    user, admin = reader_of(request), sees_all(request)
+    now, progress = reading.current(user, admin) if user else ([], {})
     latest = search.run({'sort': 'added'}, admin)[0][:DASH_N]
     kw = {}
-    if admin:
-        imports, folder = reminder.pending()
-        kw = dict(scount=settings_routes.counts(), stats=settings_routes.overview(), imports=imports, folder=folder, in_bin=jobs.bin_count())
+    if can(request, *access.SETTINGS):
+        kw = dict(scount=settings_routes.counts(admin), stats=settings_routes.overview(admin), todo=can(request, 's_folder', 's_bin'),
+                  folder=reminder.pending()[1] if can(request, 's_folder') else 0, in_bin=jobs.bin_count() if can(request, 's_bin') else 0)
     return tpl.TemplateResponse(request, 'dashboard.html', ctx(request, now=now[:DASH_N], more=len(now) > DASH_N, latest=latest,
                                 progress={**reading.of_works(user, [r['id'] for r in latest]), **progress},
                                 theme_labels=dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes')), **kw))
@@ -373,19 +425,24 @@ def dashboard(request: Request):
 def browse(request: Request):
     p = params_of(request)
     view = p.get('view') or request.cookies.get('ler_view') or 'list'
-    rows, total, page, per, err = search.run(p, is_admin(request))
+    rows, total, page, per, err = search.run(p, sees_all(request))
     themes = dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes'))
     tags = dict((str(r['id']), r['name']) for r in db.get().execute('SELECT id,name FROM tags'))
     series = None
     if p.get('series'):
         series = db.get().execute('SELECT * FROM series WHERE id=?', (search.to_int(p['series']),)).fetchone()
     resp = tpl.TemplateResponse(request, 'browse.html', ctx(request, rows=rows, total=total, page=page, per=per, err=err,
-                                progress=reading.of_works(request.state.user, [r['id'] for r in rows]),
+                                progress=reading.of_works(reader_of(request), [r['id'] for r in rows]),
                                 view=view, theme_labels=themes, tag_labels=tags, series=series,
                                 pages=(total + per - 1) // per))
     if p.get('view') in ('list', 'gallery'):
         resp.set_cookie('ler_view', p['view'], max_age=365 * 86400, samesite='lax', secure=config.COOKIE_SECURE)
     return resp
+
+
+def no_reading(request):
+    no_shared(request)
+    need(request, 'reading')
 
 
 def _reading_opts(q):
@@ -396,8 +453,8 @@ def _reading_opts(q):
 
 @app.get('/reading', response_class=HTMLResponse)
 def reading_list(request: Request, marked: str = ''):
-    no_shared(request)
-    user, admin = request.state.user, is_admin(request)
+    no_reading(request)
+    user, admin = request.state.user, sees_all(request)
     show, sort = _reading_opts(request.query_params)
     rows, progress = reading.current(user, admin, show, sort)
     themes = dict((r['id'], r['label']) for r in db.get().execute('SELECT id,label FROM themes'))
@@ -413,7 +470,7 @@ READING_UNDO = 500      # files named in the address of the page after a bulk ac
 @app.post('/reading')
 async def reading_mark(request: Request):
     """Mark records of the list as read or unread, or take the last mark back."""
-    no_shared(request)
+    no_reading(request)
     form = await request.form()
     user, action = request.state.user, form.get('action')
     ints = lambda v: [int(x) for x in v if str(x).isdigit() and len(str(x)) < 16]
@@ -422,7 +479,7 @@ async def reading_mark(request: Request):
     if action == 'undo':
         reading.undo(user, ints(str(form.get('files') or '').split(','))[:READING_UNDO])
     elif action in ('read', 'unread'):
-        fids = reading.mark_works(user, is_admin(request), ints(form.getlist('id')), action == 'read')
+        fids = reading.mark_works(user, sees_all(request), ints(form.getlist('id')), action == 'read')
         if 0 < len(fids) <= READING_UNDO:
             back['marked'] = ','.join(map(str, fids))
     else:
@@ -434,7 +491,7 @@ async def reading_mark(request: Request):
 async def progress_save(request: Request, fid: int):
     """The reader reports where the user is: {"loc": place in the file, "frac": 0–1, "page": its number, if it has pages},
     or {"read": true} on opening something of one or two pages."""
-    no_shared(request)
+    no_reading(request)
     get_file(request, fid)
     try:
         d = await request.json()
@@ -454,7 +511,7 @@ async def progress_save(request: Request, fid: int):
 @app.post('/progress/{fid}/done')
 def progress_done(request: Request, fid: int, done: int = Form(...), to: int = Form(...)):
     """The status box on a record page."""
-    no_shared(request)
+    no_reading(request)
     get_file(request, fid)
     if done:
         reading.mark_read(request.state.user, fid)
@@ -474,7 +531,8 @@ def advanced(request: Request):
 
 @app.get('/series', response_class=HTMLResponse)
 def series_list(request: Request):
-    admin = is_admin(request)
+    need(request, 'series')
+    admin = sees_all(request)
     vis = "AND w.visibility<>'pending'" if admin else "AND w.visibility='public'"
     con = db.get()
     rows = con.execute(f'''SELECT s.*, count(w.id) n, min(w.year) y1, max(w.year) y2, max(w.date_added) added FROM series s
@@ -504,11 +562,12 @@ def find_by_record(request: Request, kind: str, q: str = '', form: str = ''):
     words = search.fold(q[:200]).replace(',', ' ').replace(';', ' ').split()
     if kind not in ('authors', 'themes', 'tags'):
         raise HTTPException(404)
+    need(request, kind)
     if not words:
         return []
     con, names = db.get(), set()
     where, args = ('w.form=?', (form,)) if form in config.FORMS else ('1', ())
-    hits = [w for w, t in search.record_texts(con, is_admin(request), where, args) if all(x in t for x in words)]
+    hits = [w for w, t in search.record_texts(con, sees_all(request), where, args) if all(x in t for x in words)]
     if kind == 'authors':
         return sorted({a.strip() for w in hits for a in jl(w['authors'])})
     sql = ('SELECT DISTINCT t.label FROM themes t JOIN work_themes x ON x.theme_id=t.id' if kind == 'themes'
@@ -542,8 +601,9 @@ def _form_filter(request):
 @app.get('/authors', response_class=HTMLResponse)
 def authors_index(request: Request):
     """Every author/editor name with the number of records that list it. "Read" is the signed-in user's own reading;
-    "shared" comes from the activity log and is offered to administrators, who make the share links."""
-    admin = is_admin(request)
+    "shared" comes from the activity log and is offered to those who make or manage share links."""
+    need(request, 'authors')
+    admin = sees_all(request)
     vis = "AND w.visibility<>'pending'" if admin else "AND w.visibility='public'"
     form = _form_filter(request)
     rows = db.get().execute(f'''SELECT trim(j.value) name, count(DISTINCT w.id) n, max(w.date_added) added, max(w.year) published,
@@ -555,7 +615,7 @@ def authors_index(request: Request):
         (request.state.user['id'], form, form)).fetchall()
     sorts = {**BY_NAME, 'added': ('Added', 'added'), 'published': ('Published', 'published'),
              'read': ('Read', 'read')}
-    if admin:
+    if can(request, 'share', 's_shares'):
         sorts['shared'] = ('Shared', 'shared')
     day = lambda k: lambda r: (str(r[k]) if r[k] else '')[:10]
     return _index_page(request, 'authors', 'Authors', 'author', rows, 'name',
@@ -565,7 +625,8 @@ def authors_index(request: Request):
 
 @app.get('/themes', response_class=HTMLResponse)
 def themes_index(request: Request):
-    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
+    need(request, 'themes')
+    vis = "AND w.visibility<>'pending'" if sees_all(request) else "AND w.visibility='public'"
     rows = db.get().execute(f'''SELECT t.id, t.label, t.form, count(DISTINCT w.id) n FROM themes t
         LEFT JOIN work_themes wt ON wt.theme_id=t.id LEFT JOIN works w ON w.id=wt.work_id {vis}
         GROUP BY t.id''').fetchall()
@@ -578,7 +639,8 @@ def themes_index(request: Request):
 
 @app.get('/tags', response_class=HTMLResponse)
 def tags_index(request: Request):
-    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
+    need(request, 'tags')
+    vis = "AND w.visibility<>'pending'" if sees_all(request) else "AND w.visibility='public'"
     form = _form_filter(request)
     rows = db.get().execute(f'''SELECT t.id, t.name, count(w.id) n FROM tags t JOIN work_tags wt ON wt.tag_id=t.id
         JOIN works w ON w.id=wt.work_id WHERE (?='' OR w.form=?) {vis} GROUP BY t.id''', (form, form)).fetchall()
@@ -587,14 +649,14 @@ def tags_index(request: Request):
 
 @app.get('/folders', response_class=HTMLResponse)
 def folders(request: Request, path: str = ''):
-    no_shared(request)
+    need(request, 'folders')
     path = path.strip('/')
     con = db.get()
-    vis = "AND w.visibility<>'pending'" if is_admin(request) else "AND w.visibility='public'"
+    vis = "AND w.visibility<>'pending'" if sees_all(request) else "AND w.visibility='public'"
     like = (path + '/') if path else ''
     rows = con.execute(f'''SELECT f.id, f.path, f.filetype, f.size, f.missing, wf.role, w.id wid, w.title, w.visibility
         FROM files f LEFT JOIN work_files wf ON wf.file_id=f.id LEFT JOIN works w ON w.id=wf.work_id
-        WHERE f.path LIKE ? ESCAPE '\\' AND f.path NOT LIKE '@staging/%' AND coalesce(w.visibility,'') <> 'pending' {'' if is_admin(request) else 'AND w.id IS NOT NULL ' + vis}''',
+        WHERE f.path LIKE ? ESCAPE '\\' AND f.path NOT LIKE '@staging/%' AND coalesce(w.visibility,'') <> 'pending' {'' if sees_all(request) else 'AND w.id IS NOT NULL ' + vis}''',
         (like.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%',)).fetchall()
     sub, here = {}, []
     for r in rows:
@@ -632,26 +694,29 @@ def record(request: Request, wid: int, edit: int = 0):
     ref_text, ref_html = cite.apa(w, w['series_name'], sentence)
     siblings = []
     if w['series_id']:
-        siblings = con.execute(f'''SELECT id, title, series_index, year FROM works WHERE series_id=? {"AND visibility<>'pending'" if is_admin(request) else "AND visibility='public'"}
+        siblings = con.execute(f'''SELECT id, title, series_index, year FROM works WHERE series_id=? {"AND visibility<>'pending'" if sees_all(request) else "AND visibility='public'"}
             ORDER BY CAST(series_index AS REAL), series_index, year''', (w['series_id'],)).fetchall()
-    editing = bool(edit) and is_admin(request)
+    editable = can_edit(request, w)
+    editing = bool(edit) and editable
     extra = {}
     if editing:
+        # names only hidden records use are not suggested to those who cannot see these
+        pub = lambda table, mine: '' if sees_all(request) else f" WHERE EXISTS (SELECT 1 FROM {table} AND w.visibility='public') OR NOT EXISTS (SELECT 1 FROM {table}) OR {mine}"
         extra = dict(all_themes=con.execute('SELECT * FROM themes ORDER BY form DESC, label').fetchall(),
-                     all_tags=[r[0] for r in con.execute('SELECT name FROM tags ORDER BY name COLLATE NOCASE')],
-                     all_series=con.execute('SELECT id, name FROM series ORDER BY name COLLATE NOCASE').fetchall(),
+                     all_tags=[r[0] for r in con.execute('SELECT t.name FROM tags t' + pub('work_tags x JOIN works w ON w.id=x.work_id WHERE x.tag_id=t.id', 0) + ' ORDER BY t.name COLLATE NOCASE')],
+                     all_series=con.execute('SELECT s.id, s.name FROM series s' + pub('works w WHERE w.series_id=s.id', f"s.id={w['series_id'] or 0}") + ' ORDER BY s.name COLLATE NOCASE').fetchall(),
                      types=config.TYPES, std_names={f['id']: standard_path(w, f, fl) for f in fl})
-    hist = con.execute("SELECT * FROM audit WHERE target=? ORDER BY id DESC LIMIT 20", (f'work:{wid}',)).fetchall() if is_admin(request) else []
+    hist = con.execute("SELECT * FROM audit WHERE target=? ORDER BY id DESC LIMIT 20", (f'work:{wid}',)).fetchall() if sees_all(request) else []
     imp = con.execute('SELECT * FROM imports WHERE work_id=?', (wid,)).fetchone() if w['visibility'] == 'pending' else None
     if imp:
-        extra.update(imp=imp, imp_warn=json.loads(imp['warnings'] or '[]'), imp_details=json.loads(imp['details'] or '{}'),
+        extra.update(imp=imp, imp_warn=json.loads(imp['warnings'] or '[]') if sees_all(request) else settings_routes.open_warnings(json.loads(imp['warnings'] or '[]')), imp_details=json.loads(imp['details'] or '{}'),
                      target_folder=importer.target_folder(con, w))
     first = next((f['id'] for f in fl if f['role'] == 'primary'), fl[0]['id'] if fl else None)
     extra['cover_size'] = files.cover_size(w['cover'], first)
     return tpl.TemplateResponse(request, 'record.html', ctx(request, w=w, files=fl, themes=th, tags=tg, ref_text=ref_text,
-                                ref_html=ref_html, siblings=siblings, editing=editing, history=hist,
-                                pr=reading.of_works(request.state.user, [wid]).get(wid),
-                                loss=reading.loss(request.state.user, reading.main_file(con, wid)) if is_admin(request) else '',
+                                ref_html=ref_html, siblings=siblings, editing=editing, editable=editable, history=hist,
+                                pr=reading.of_works(reader_of(request), [wid]).get(wid),
+                                loss=reading.loss(request.state.user, reading.main_file(con, wid)) if editable else '',
                                 msg=request.query_params.get('msg'), **extra))
 
 
@@ -664,10 +729,10 @@ def clean_list(text, sep='\n'):
 
 @app.post('/w/{wid}')
 async def record_save(request: Request, wid: int):
-    need_admin(request)
-    w = get_work(request, wid)
+    w = need_edit(request, wid)
     f = await request.form()
     g = lambda k: (f.get(k) or '').strip()
+    admin = sees_all(request)       # without it, notes and visibility stay as they are
     year = search.to_int(g('year'))
     authors = clean_list(g('authors'))
     keywords = clean_list(g('keywords'), r'[,;\n]')
@@ -675,7 +740,7 @@ async def record_save(request: Request, wid: int):
     before = dict(w)
     pending = w['visibility'] == 'pending'
     with db.tx() as c:
-        if pending:
+        if pending and admin:
             c.execute('UPDATE works SET vis_after=? WHERE id=?', ('hidden' if f.get('hidden') else 'public', wid))
         series_id = search.to_int(g('series_id')) or None
         if g('series_new'):
@@ -687,8 +752,8 @@ async def record_save(request: Request, wid: int):
             (g('type') or None, g('form') if g('form') in config.FORMS else 'non-fiction', g('title') or 'Untitled', g('subtitle'),
              json.dumps(authors, ensure_ascii=False), 1 if f.get('editors_only') else 0, year, g('edition'), g('volume'),
              g('publisher'), g('container'), g('doi'), g('isbn'), g('language'), g('area') or None,
-             json.dumps(keywords, ensure_ascii=False), 'pending' if pending else 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
-             g('summary').replace('\r\n', '\n'), g('notes'), files.web_url(g('url')), series_id, g('series_index') or None, auth.now(), wid))
+             json.dumps(keywords, ensure_ascii=False), w['visibility'] if pending or not admin else 'hidden' if f.get('hidden') else 'public', 1 if f.get('needs_review') else 0,
+             g('summary').replace('\r\n', '\n'), g('notes') if admin else w['notes'], files.web_url(g('url')), series_id, g('series_index') or None, auth.now(), wid))
         # themes: checked boxes + optional new theme
         chosen = set(f.getlist('theme'))
         if g('theme_new'):
@@ -734,8 +799,7 @@ async def record_save(request: Request, wid: int):
 @app.post('/w/{wid}/lookup')
 async def record_lookup(request: Request, wid: int):
     """Fill from reference: look up a DOI, ISBN, EAN, ASIN or APA reference and return the fields found (nothing is saved)."""
-    need_admin(request)
-    w = get_work(request, wid)
+    w = need_edit(request, wid)
     d = await request.json()
     ref = str(d.get('ref') or '')[:2000]
     found, source = await run_in_threadpool(importer.lookup_reference, ref)
@@ -766,14 +830,16 @@ async def record_lookup(request: Request, wid: int):
 @app.post('/w/{wid}/files')
 async def record_files(request: Request, wid: int):
     """File actions from the edit view: rename to standard, move to BIN, detach, attach by path."""
-    need_admin(request)
-    w = get_work(request, wid)
+    need(request, 'files')
+    w = need_edit(request, wid)
     if w['visibility'] == 'pending':
         return RedirectResponse(f'/w/{wid}?msg=' + quote('Files of an import move when it is approved'), 303)
     f = await request.form()
     action, fid = f.get('action'), search.to_int(f.get('file_id'))
     con = db.get()
     msg = ''
+    if fid and not con.execute('SELECT 1 FROM work_files WHERE work_id=? AND file_id=?', (wid, fid)).fetchone():
+        raise HTTPException(404, 'Not a file of this record')
     try:
         if action == 'rename_all' or action == 'rename':
             done, problems = tools.rename_to_standard(wid, None if action == 'rename_all' else {fid})
@@ -801,6 +867,8 @@ async def record_files(request: Request, wid: int):
         elif action == 'attach':
             path = files.library_file(f.get('path'))
             fr = con.execute('SELECT * FROM files WHERE path=?', (path,)).fetchone()
+            if not (may_take_file(request, fr) if fr else sees_all(request) or not files.private(path)):
+                raise ValueError('that file cannot be attached with your account')
             if not fr:
                 fr_id = jobs.add_file_row(path)
                 fr = con.execute('SELECT * FROM files WHERE id=?', (fr_id,)).fetchone()
@@ -831,8 +899,8 @@ async def record_files(request: Request, wid: int):
 @app.post('/w/{wid}/main')
 def record_main(request: Request, wid: int, file_id: int = Form(...)):
     """Make another file of the record its main file (the arrow in the file list)."""
-    need_admin(request)
-    get_work(request, wid)
+    need(request, 'files')
+    need_edit(request, wid)
     with db.tx() as c:
         f = c.execute('SELECT f.path FROM work_files wf JOIN files f ON f.id=wf.file_id WHERE wf.work_id=? AND wf.file_id=?', (wid, file_id)).fetchone()
         if not f:
@@ -849,8 +917,8 @@ def record_main(request: Request, wid: int, file_id: int = Form(...)):
 
 @app.post('/w/{wid}/delete')
 async def record_delete(request: Request, wid: int):
-    need_admin(request)
-    w = get_work(request, wid)
+    need(request, 'delete')
+    w = need_edit(request, wid)
     if w['visibility'] == 'pending':
         return RedirectResponse('/settings/imports?msg=' + quote('Reject imports from this page'), 303)
     f = await request.form()
@@ -862,7 +930,7 @@ async def record_delete(request: Request, wid: int):
 
 @app.post('/new')
 async def record_new(request: Request):
-    need_admin(request)
+    need(request, 's_create')
     f = await request.form()
     title = (f.get('title') or 'Untitled').strip()
     with db.tx() as c:
@@ -870,7 +938,8 @@ async def record_new(request: Request):
                            VALUES (?,?,?,?,?,?,1,?,?)''', (f'new{int(time.time() * 1000)}', f.get('type') or 'book', title, '[]',
                                                            'non-fiction', 'public', auth.now(), auth.now())).lastrowid
         fid = search.to_int(f.get('file_id'))
-        if fid:
+        fr = fid and c.execute('SELECT * FROM files WHERE id=?', (fid,)).fetchone()
+        if fr and can(request, 'files') and may_take_file(request, fr):
             c.execute('DELETE FROM work_files WHERE file_id=?', (fid,))
             c.execute("INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,'primary')", (wid, fid))
             fr = c.execute('SELECT date_added FROM files WHERE id=?', (fid,)).fetchone()
@@ -891,6 +960,8 @@ def _disposition(kind, name):
 @app.get('/f/{fid}')
 def serve_file(request: Request, fid: int, dl: int = 0, view: int = 0):
     f = get_file(request, fid)
+    if dl or (f['filetype'] or '').lower() not in config.VIEWABLE:
+        need(request, 'download')
     try:
         p = files.abs_path(f['path'])
     except PermissionError:
@@ -936,7 +1007,7 @@ def _file_response(p, f, dl, extra=None):
 
 
 # ---------------------------------------------------------------- share links (public, one file each)
-# An administrator makes a link for one file of a public record. The link works without signing in until it
+# A user with the permission makes a link for one file of a public record. The link works without signing in until it
 # expires or is revoked. Only a hash of the token is stored; the link is shown once, when it is made.
 def share_days():
     return max(1, min(365, search.to_int(db.setting('share_days', '30')) or 30))
@@ -944,7 +1015,7 @@ def share_days():
 
 @app.post('/share')
 def share_create(request: Request, file_id: int = Form(...)):
-    need_admin(request)
+    need(request, 'share')
     con = db.get()
     row = con.execute('''SELECT w.id wid, f.path FROM work_files wf JOIN works w ON w.id=wf.work_id JOIN files f ON f.id=wf.file_id
                          WHERE wf.file_id=? AND w.visibility='public' AND f.missing=0 ORDER BY wf.role='primary' DESC''', (file_id,)).fetchone()
@@ -1019,8 +1090,7 @@ def own_cover(request: Request, wid: int):
 @app.post('/w/{wid}/cover')
 async def cover_upload(request: Request, wid: int):
     """Set the record's own cover (the body is the image), or go back to the file's cover (empty body). Saved at once."""
-    need_admin(request)
-    old = get_work(request, wid)['cover']
+    old = need_edit(request, wid)['cover']
     data = bytearray()
     async for block in request.stream():
         data += block
@@ -1051,7 +1121,7 @@ def reader(request: Request, fid: int):
         with db.tx() as c:
             c.execute('INSERT INTO reads(user_id,work_id,at) VALUES (?,?,?) ON CONFLICT(user_id,work_id) DO UPDATE SET at=excluded.at',
                       (request.state.user['id'], w['id'], auth.now()))
-    resp = tpl.TemplateResponse(request, 'reader.html', ctx(request, f=f, w=w, kind=kind, pos=reading.of_file(request.state.user, fid)))
+    resp = tpl.TemplateResponse(request, 'reader.html', ctx(request, f=f, w=w, kind=kind, pos=reading.of_file(reader_of(request), fid)))
     if kind == 'pdf':
         resp.headers['Content-Security-Policy'] = CSP_PDF
     return resp
@@ -1102,14 +1172,13 @@ def works_csv_rows(ids=None, admin=True):
                w['pfile'], w['summary'], w['notes']]
 
 
-ADMIN_ONLY_COLS = ('citekey', 'date_added', 'notes', 'visibility', 'needs_review')
+PRIVATE_COLS = ('citekey', 'date_added', 'notes', 'visibility', 'needs_review')
 
 
 def reader_cols(request, header, rows):
-    """Readers' CSV leaves out the columns only administrators see on a record."""
-    if is_admin(request):
-        return header, rows
-    keep = [i for i, c in enumerate(header) if c not in ADMIN_ONLY_COLS]
+    """The CSV leaves out what the user does not see on a record."""
+    drop = (() if sees_all(request) else PRIVATE_COLS) + (() if can(request, 'filenames') else ('primary_file',))
+    keep = [i for i, c in enumerate(header) if c not in drop]
     return [header[i] for i in keep], ([r[i] for i in keep] for r in rows)
 
 
@@ -1124,27 +1193,27 @@ def csv_response(header, rows, name):
 
 @app.get('/export/works.csv')
 def export_works(request: Request):
-    no_shared(request)
-    return csv_response(*reader_cols(request, WORK_COLS, works_csv_rows(admin=is_admin(request))), 'works.csv')
+    need(request, 'export')
+    return csv_response(*reader_cols(request, WORK_COLS, works_csv_rows(admin=sees_all(request))), 'works.csv')
 
 
 @app.get('/export/results.csv')
 def export_results(request: Request):
-    no_shared(request)
+    need(request, 'export')
     p = params_of(request)
-    return csv_response(*reader_cols(request, WORK_COLS, works_csv_rows(search.ids(p, is_admin(request)), admin=is_admin(request))), 'search-results.csv')
+    return csv_response(*reader_cols(request, WORK_COLS, works_csv_rows(search.ids(p, sees_all(request)), admin=sees_all(request))), 'search-results.csv')
 
 
 @app.get('/export/files.csv')
 def export_files(request: Request):
-    need_admin(request)
-    return csv_response(*jobs.files_csv(), 'files.csv')
+    need(request, 's_export')
+    return csv_response(*jobs.files_csv(public=not sees_all(request)), 'files.csv')
 
 
 # ---------------------------------------------------------------- account (any user)
 @app.get('/account', response_class=HTMLResponse)
 def account(request: Request, msg: str = ''):
-    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg, default_colour=palette.DEFAULT))
+    return tpl.TemplateResponse(request, 'account.html', ctx(request, msg=msg, default_colour=palette.DEFAULT, profile=access.profile_of(request.state.user)['name']))
 
 
 @app.post('/account/colour')
@@ -1177,16 +1246,13 @@ def account_post(request: Request, current: str = Form(''), new: str = Form(''),
     return RedirectResponse('/account?msg=' + quote('Password changed. Other sessions were signed out.'), 303)
 
 
-# ---------------------------------------------------------------- sending files for approval (contributors)
-@app.get('/add', response_class=HTMLResponse)
+@app.get('/add')
 def add_files(request: Request):
-    if is_admin(request):
-        return RedirectResponse('/settings/catalog', 303)
-    if not is_contributor(request):
-        raise HTTPException(403, 'Contributors only')
-    return tpl.TemplateResponse(request, 'add.html', ctx(request, max_mb=config.UPLOAD_MAX_MB))
+    """Where contributors sent files before they had the settings."""
+    need(request, 's_upload')
+    return RedirectResponse('/settings/catalog', 303)
 
 
-# ---------------------------------------------------------------- settings (admin)
+# ---------------------------------------------------------------- settings (each page by its permission)
 from . import settings_routes  # noqa: E402  (registers /settings/* routes)
-settings_routes.register(app, tpl, ctx, need_admin, audit, bust_nav)
+settings_routes.register(app, tpl, ctx, can, need, need_admin, audit, bust_nav)

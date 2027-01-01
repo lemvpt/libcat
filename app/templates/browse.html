@@ -52,7 +52,7 @@
     <button class="btn small ghost" type="submit">Sort</button>
   </form>
   <span class="sp"></span>
-  {% if admin and chips %}<a class="linkish" href="/settings/catalog/bulk?{{ qs(p) }}">Export or delete…</a>{% endif %}
+  {% if can('s_export', 'delete') and chips %}<a class="linkish" href="/settings/catalog/bulk?{{ qs(p) }}">Export or delete…</a>{% endif %}
   <span class="count num">{{ '{:,}'.format(total) }} {{ 'record' if total == 1 else 'records' }}</span>
   {% if view == 'gallery' %}
   <a class="icon-btn view-btn" href="/all?{{ qs(p, view='list', page=p.page) }}" aria-label="Show as list" title="Show as list"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></a>

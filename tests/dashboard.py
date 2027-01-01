@@ -190,6 +190,35 @@ n = found(f'"{name}"')
 check('author search in either order', n > 0 and found(f'"{given} {family}"') >= n and found(f'{given} {family}') >= n, (n, found(f'"{given} {family}"')))
 check('with another word, and without the name', found(f'{family} "{given} {family}"') >= n and found(f'{family} -"{given} {family}"') == found(family) - found(f'"{given} {family}"'))
 
+# activity: figures on the settings overview, history by user, share links by user
+write("INSERT INTO audit(at,user,action,target,detail) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ','now'),?,'edit','work:1','x')", f'u&{tag}')
+write("INSERT INTO audit(at,user,action,target,detail) VALUES ('2020-02-03T10:00:00Z',?,'tag-add','tag:1','x')", f'u&{tag}')
+u = urllib.parse.quote(f'u&{tag}')
+num = lambda t: int(re.search(r'<figcaption><b>([\d,]+) change', t).group(1).replace(',', ''))
+act = lambda **k: admin.get('/settings?' + urllib.parse.urlencode(k))[2]
+n = lambda q, *a: one('SELECT count(*) FROM audit WHERE ' + q, *a)[0]
+check('activity: all of it', num(act(period='all')) == n('1'), (num(act(period='all')), n('1')))
+check('activity: last 7 days', num(act(period='7')) == n("at >= date('now','-6 days')"))
+for per, bars in (('7', 7), ('30', 30), ('365', 12)):
+    t = act(period=per); tips = [int(x.replace(',', '')) for x in re.findall(r'class="tip"><b>([\d,]+)<', t)]
+    check(f'activity: {per} days, {bars} bars that add up', len(tips) == bars and sum(tips) == num(t), (len(tips), sum(tips), num(t)))
+check('activity: one user, period', num(act(period='30', user=f'u&{tag}')) == 1 and num(act(period='all', user=f'u&{tag}')) == 2)
+check('activity: link to the history of the user', f'href="/settings/activity?user={u}"' in act(period='all'))
+check('activity: nonsense is harmless', admin.get('/settings?period=x&user=%3Cb%3E')[0] == 200 and '<b><b>' not in act(user='<b>') and 'No changes in this period' in act(user='<b>'))
+page = admin.get('/settings/activity?user=' + u)[2]
+body = page[page.index('<tbody>'):]
+check('history of one user', body.count('<tr>') == 2 and '2 changes' in page)
+check('history: pages', admin.get('/settings/activity?page=2')[0] == 200)
+pub = one("SELECT w.id, wf.file_id FROM works w JOIN work_files wf ON wf.work_id=w.id WHERE w.visibility='public' LIMIT 1")
+for by in (f'a{tag}', f'b{tag}'):
+    write("INSERT INTO shares(token_hash,file_id,work_id,created_by,created_at,expires_at) VALUES (?,?,?,?,'2026-01-01','2099-01-01')", secrets.token_hex(8), pub[1], pub[0], by)
+page = admin.get(f'/settings/shares?user=a{tag}')[2]
+check('share links of one user', f'· a{tag}</td>' in page and f'· b{tag}</td>' not in page and f'<option selected>a{tag}</option>' in page)
+before = one('SELECT count(*) FROM shares WHERE revoked=1')[0]
+admin.post('/settings/shares', action='revoke_all', user=f'a{tag}')
+check('revoke all: only those of the user shown', one('SELECT count(*) FROM shares WHERE revoked=1')[0] == before + 1 and one('SELECT revoked FROM shares WHERE created_by=?', f'b{tag}')[0] == 0)
+write('DELETE FROM shares WHERE created_by IN (?,?)', f'a{tag}', f'b{tag}')
+write('DELETE FROM audit WHERE user=?', f'u&{tag}')
 admin.post('/settings/users', action='delete', id=uid)
 print('\n', f'{len(fails)} FAILED: {fails}' if fails else 'all passed')
 sys.exit(bool(fails))

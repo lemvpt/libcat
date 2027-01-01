@@ -2,9 +2,23 @@
 {% block heading %}Activity{% endblock %}
 {% block body %}
 <section class="sec">
-  <p>Every change made through the website, newest first (last 300).</p>
+  <p>Every change made through the website, newest first. <a href="/settings{% if by %}?user={{ by|urlencode }}{% endif %}#activity">See the graphs</a>.</p>
+  <div class="toolbar">
+    <form class="auto ctl-row" method="get" action="/settings/activity">
+      <label class="small" for="au">User</label><select id="au" name="user"><option value="">All users</option>{% for u in users %}<option {% if u == by %}selected{% endif %}>{{ u }}</option>{% endfor %}{% if by and by not in users %}<option selected>{{ by }}</option>{% endif %}</select>
+      <button class="btn small ghost nav-apply" type="submit">Filter</button></form>
+    <span class="count">{{ '{:,}'.format(total) }} {{ 'change' if total == 1 else 'changes' }}</span>
+  </div>
+  {% if rows %}
   <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
-    <tbody>{% for r in rows %}<tr><td class="faint nw">{{ r.at[:16]|replace('T', ' ') }}</td><td class="nw">{{ r.user }}</td><td class="nw">{{ r.action }}</td>
+    <tbody>{% for r in rows %}<tr><td class="faint nw">{{ r.at[:16]|replace('T', ' ') }}</td><td class="nw"><a class="plain" href="/settings/activity?user={{ r.who|urlencode }}">{{ r.who }}</a></td><td class="nw">{{ r.action }}</td>
       <td class="nw">{% if r.target.startswith('work:') %}<a href="/w/{{ r.target[5:] }}">{{ r.target }}</a>{% else %}{{ r.target }}{% endif %}</td><td class="muted wrap" style="font-size:13px">{{ r.detail[:400] }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="balloon">No changes{% if by %} by {{ by }}{% endif %}.</p>{% endif %}
+  {% if pages > 1 %}{% set u = '&user=' ~ by|urlencode if by else '' %}
+  <nav class="pager" aria-label="Pages">
+    {% if pg > 1 %}<a class="step" href="?page={{ pg - 1 }}{{ u }}">← Newer</a>{% else %}<span></span>{% endif %}
+    <span class="nums"><span class="gap">{{ pg }} / {{ pages }}</span></span>
+    {% if pg < pages %}<a class="step next" href="?page={{ pg + 1 }}{{ u }}">Older →</a>{% else %}<span></span>{% endif %}
+  </nav>{% endif %}
 </section>
 {% endblock %}

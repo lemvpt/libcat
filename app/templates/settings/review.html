@@ -13,13 +13,13 @@
   <form method="post" action="/settings/review" class="review" id="review">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="q" value="{{ q }}">
     <div class="tbl-wrap"><table class="tbl rv">
-      <thead><tr><th><input type="checkbox" data-checkall=".rv-cb" aria-label="Select all on this page"></th><th>Title</th><th>Authors <small>; between names</small></th><th>Year</th><th>Type</th><th>Form</th></tr></thead>
+      <thead><tr><th><input type="checkbox" data-checkall=".rv-cb" aria-label="Select all on this page"></th><th>Title</th><th>Authors <small>“;” between names</small></th><th>Year</th><th>Type</th><th>Form</th></tr></thead>
       <tbody>
       {% for w in rows %}
       <tr data-row>
         <td><input class="rv-cb" type="checkbox" name="w" value="{{ w.id }}" aria-label="Select {{ w.title }}"></td>
         <td class="rv-title"><input name="title_{{ w.id }}" type="text" value="{{ w.title }}" aria-label="Title">
-          <span class="rv-file"><a href="/w/{{ w.id }}?edit=1" title="Open the record">no. {{ w.id }}</a>{% if w.fpath %} · {% if viewable.get(w.ftype) %}<a href="/read/{{ w.fid }}" target="_blank" rel="noopener">{{ w.fpath }}</a>{% else %}{{ w.fpath }}{% endif %}{% else %} · no file{% endif %}{% if w.notes %} · {{ w.notes[:80] }}{% endif %}</span></td>
+          <span class="rv-file"><a href="/w/{{ w.id }}{% if can('edit') %}?edit=1{% endif %}" title="Open the record">no. {{ w.id }}</a>{% if w.fpath %} · {% if viewable.get(w.ftype) %}<a href="/read/{{ w.fid }}" target="_blank" rel="noopener">{{ w.fpath }}</a>{% else %}{{ w.fpath }}{% endif %}{% else %} · no file{% endif %}{% if can('private') and w.notes %} · {{ w.notes[:80] }}{% endif %}</span></td>
         <td><input name="authors_{{ w.id }}" type="text" value="{{ jl(w.authors)|join('; ') }}" aria-label="Authors" placeholder="Family, Given; …"></td>
         <td><input name="year_{{ w.id }}" type="number" min="0" max="2100" value="{{ w.year or '' }}" aria-label="Year" class="rv-year"></td>
         <td><select name="type_{{ w.id }}" aria-label="Type">{% for t in types %}<option {% if t == w.type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
@@ -42,12 +42,12 @@
           <select name="set_form" aria-label="Set form"><option value="">Set form…</option><option value="non-fiction">non-fiction</option><option value="fiction">fiction</option></select>
           <select name="add_theme" aria-label="Add theme"><option value="">Add theme…</option>{% for t in all_themes %}<option value="{{ t.id }}">{{ t.label }}{% if t.form == 'fiction' %} (genre){% endif %}</option>{% endfor %}</select>
           <input name="add_tag" type="text" placeholder="Add tag…" aria-label="Add tag" style="width:150px">
-          <select name="set_vis" aria-label="Visibility"><option value="">Visibility…</option><option value="public">Public</option><option value="hidden">Hidden</option></select>
+          {% if can('private') %}<select name="set_vis" aria-label="Visibility"><option value="">Visibility…</option><option value="public">Public</option><option value="hidden">Hidden</option></select>{% endif %}
           <button class="btn small ghost" name="action" value="apply">Apply</button>
         </div>
         <div class="inline" style="margin-top:var(--s2)">
-          <label class="check"><input type="checkbox" name="with_files" value="1"> with their files (to the BIN)</label>
-          <button class="btn small danger" name="action" value="delete" data-confirm-btn="Delete the ticked records?">Delete records</button>
+          {% if can('delete') %}<label class="check"><input type="checkbox" name="with_files" value="1"> with their files (to the BIN)</label>
+          <button class="btn small danger" name="action" value="delete" data-confirm-btn="Delete the ticked records?">Delete records</button>{% endif %}
         </div>
       </details>
     </div>

@@ -1,0 +1,89 @@
+"""The activity log (table audit): who changed what, as a list and as figures for the settings overview."""
+from datetime import date, datetime, timedelta, timezone
+from . import db
+
+PER = 200
+SYSTEM = '(system)'                 # entries made by the app itself have no user
+WHO = f"coalesce(nullif(user,''),'{SYSTEM}')"
+PERIODS = {'7': ('Last 7 days', 7), '30': ('Last 30 days', 30), '90': ('Last 90 days', 90), '365': ('Last 12 months', 365), 'all': ('All time', None)}
+# what the actions are about; the first prefix that fits
+KINDS = (('Records edited', ('edit', 'review-', 'cover', 'main-file', 'create')),
+         ('Imports', ('import-', 'upload', 'contribute', 'records-from-files')),
+         ('Files', ('rename-file', 'attach-', 'detach-', 'forget-missing', 'folder-numbers')),
+         ('Deletions', ('delete', 'bulk-delete', 'bin-', 'empty-bin')),
+         ('Authors, themes, tags', ('authors-', 'theme-', 'tag-')),
+         ('Share links', ('share-',)))
+OTHER = 'Users and system'
+
+
+def users():
+    return [r[0] for r in db.get().execute(f'SELECT DISTINCT {WHO} w FROM audit ORDER BY w COLLATE NOCASE')]
+
+
+def rows(user='', page=1):
+    """One page of the log, newest first, and how many entries there are; for one user when given."""
+    con, where = db.get(), f"?='' OR {WHO}=?"
+    return (con.execute(f'SELECT *, {WHO} who FROM audit WHERE {where} ORDER BY id DESC LIMIT {PER} OFFSET ?', (user, user, (page - 1) * PER)).fetchall(),
+            con.execute(f'SELECT count(*) FROM audit WHERE {where}', (user, user)).fetchone()[0])
+
+
+def kind(action):
+    return next((k for k, starts in KINDS if (action or '').startswith(starts)), OTHER)
+
+
+def _start(d, step):
+    """The first day of the week, month or year that d is in."""
+    return d if step == 'day' else d - timedelta(days=d.weekday()) if step == 'week' else d.replace(day=1) if step == 'month' else d.replace(month=1, day=1)
+
+
+def _next(d, step):
+    return d + timedelta(days=1 if step == 'day' else 7) if step in ('day', 'week') else _start(d + timedelta(days=32 if step == 'month' else 370), step)
+
+
+def _label(d, step):
+    return (f'{d.day} {d:%b %Y}' if step == 'day' else f'Week of {d.day} {d:%b %Y}' if step == 'week' else f'{d:%B %Y}' if step == 'month' else str(d.year),
+            f'{d.day} {d:%b}' if step in ('day', 'week') else f'{d:%b %Y}' if step == 'month' else str(d.year))
+
+
+def _top(n):
+    """A round number at or above n for the top of the axis, which can be halved."""
+    size = 1
+    while True:
+        for m in (2, 4, 6, 10):
+            if m * size >= n:
+                return m * size
+        size *= 10
+
+
+def summary(period, user='', today=None):
+    """Changes over time, by kind and by user, in a period and for everyone or one user."""
+    period = period if period in PERIODS else '30'
+    con, today = db.get(), today or datetime.now(timezone.utc).date()
+    first = con.execute(f"SELECT min(at) FROM audit WHERE ?='' OR {WHO}=?", (user, user)).fetchone()[0]
+    days = PERIODS[period][1]
+    since = today - timedelta(days=days - 1) if days else min(date.fromisoformat(first[:10]), today) if first else today
+    span = (today - since).days + 1
+    step = 'day' if span <= 31 else 'week' if span <= 190 else 'month' if span <= 1100 else 'year'
+    if period == '365':     # twelve whole months
+        since = _start(today, 'month').replace(year=today.year - 1)
+        since = _next(since, 'month')
+    elif step != 'day':
+        since = _start(since, step)
+    by_day, by_kind, by_user = {}, {}, {}
+    for day, action, who, n in con.execute(f"SELECT substr(at,1,10), action, {WHO}, count(*) FROM audit WHERE at>=? AND (?='' OR {WHO}=?) GROUP BY 1,2,3",
+                                           (since.isoformat(), user, user)):
+        d = _start(date.fromisoformat(day), step)
+        by_day[d] = by_day.get(d, 0) + n
+        by_kind[kind(action)] = by_kind.get(kind(action), 0) + n
+        by_user[who] = by_user.get(who, 0) + n
+    bars, d = [], since
+    while d <= today:
+        long, short = _label(d, step)
+        bars.append(dict(label=long, short=short, n=by_day.get(d, 0)))
+        d = _next(d, step)
+    every = max(1, -(-len(bars) // 6))      # about six dates along the axis
+    for i, b in enumerate(bars):
+        b['tick'] = i % every == 0
+    order = lambda d: sorted(d.items(), key=lambda x: (-x[1], x[0].lower()))
+    return dict(period=period, periods=[(k, v[0]) for k, v in PERIODS.items()], user=user, users=users(), total=sum(by_kind.values()),
+                step=step, bars=bars, top=_top(max([b['n'] for b in bars] + [1])), kinds=order(by_kind), people=order(by_user))

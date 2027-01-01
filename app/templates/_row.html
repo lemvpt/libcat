@@ -10,5 +10,5 @@
         <span>{{ w.type or '' }}</span>
         {% if not reading %}{% with pr=progress.get(w.id), num=False %}{% include '_progress.html' %}{% endwith %}{% endif %}
         {% if w.visibility == 'hidden' %}<span class="pill hid">hidden</span>{% endif %}
-        {% if admin and w.needs_review %}<span class="pill rev">review</span>{% endif %}
+        {% if can('private', 's_review') and w.needs_review %}<span class="pill rev">review</span>{% endif %}
       </span>

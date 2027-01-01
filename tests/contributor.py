@@ -67,32 +67,74 @@ con_, rd = Client(names['contributor'], pws['contributor']), Client(names['reade
 
 # what each one sees
 home = con_.get('/')[1]
-check('contributor: add icon, no settings icon', 'href="/add"' in home and 'href="/settings"' not in home)
+check('contributor: settings icon, no add icon', 'href="/settings"' in home and 'href="/add"' not in home)
 check('reader: neither icon', 'href="/add"' not in rd.get('/')[1] and 'href="/settings"' not in rd.get('/')[1])
-c, page, _ = con_.get('/add')
-check('contributor: only Add files', c == 200 and 'class="drop"' in page and 'Import folder' not in page and 'Empty record' not in page and '/settings' not in page)
+over = home[home.index('<h2>Overview</h2>'):]
+check('contributor: overview figures on the dashboard', re.findall(r'<span>([^<]+)</span></a>', over)[:6] == ['Records', 'Files', 'For review', 'Missing', 'Unlinked', 'Dup. authors']
+      and '<h2>To do</h2>' not in home and 'vis=hidden' not in home and '/settings/users' not in home, over[:900])
+check('reader: no figures', '<h2>Overview</h2>' not in rd.get('/')[1])
+c, page, url = con_.get('/add')
+check('contributor: only Add files', c == 200 and url.endswith('/settings/catalog') and 'class="drop"' in page and 'Import folder' not in page and 'Empty record' not in page)
 check('reader: no add page', rd.get('/add')[0] == 403)
-check('admin: /add leads to Add records', admin.get('/add')[2].endswith('/settings/catalog'))
+check('admin: everything on Add records', all(x in admin.get('/settings/catalog')[1] for x in ('class="drop"', 'Import folder', 'Empty record')))
 hid = one("SELECT id FROM works WHERE visibility='hidden' LIMIT 1")
 check('contributor: hidden record not found', not hid or con_.get(f'/w/{hid[0]}')[0] == 404)
 pub = one("SELECT id FROM works WHERE visibility='public' LIMIT 1")[0]
-check('contributor: same record page as a reader', 'edit=1' not in con_.get(f'/w/{pub}')[1] and con_.get(f'/w/{pub}')[0] == 200)
+check('contributor: same record page as a reader', 'edit=1' not in con_.get(f'/w/{pub}')[1] and 'id="edit-form"' not in con_.get(f'/w/{pub}?edit=1')[1])
 
-# nothing else is reachable: every settings address, read from the app's own routes
+# which settings are reachable: every address, read from the app's own routes
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app import main, reminder
-paths = [(m, re.sub(r'\{[^}]+\}', '1', r.path)) for r in main.app.routes for m in (getattr(r, 'methods', None) or ())
-         if r.path.startswith('/settings') and m in ('GET', 'POST')]
-bad = [(m, p) for m, p in paths if (con_.get(p) if m == 'GET' else con_.post(p))[0] not in (403, 422)]
-check(f'contributor: {len(paths)} settings routes refused', not bad, bad)
-bad = [p for p in ('/new', f'/w/{pub}', f'/w/{pub}/files', '/export/files.csv') if (con_.get(p) if 'export' in p else con_.post(p, title='x', type='book'))[0] not in (403, 422)]
-check('contributor: no editing, no file list export', not bad, bad)
+OPEN = {'/settings', '/settings/imports.json', '/settings/catalog/bulk', '/settings/catalog/missing', '/settings/catalog/unlinked',
+        *('/settings/' + x for x in ('catalog', 'imports', 'review', 'unlinked', 'missing', 'filetypes', 'export', 'authors', 'themes', 'tags'))}
+paths = [(m, r.path) for r in main.app.routes for m in (getattr(r, 'methods', None) or ()) if r.path.startswith('/settings') and m in ('GET', 'POST')]
+ask = lambda who, m, p: (who.get(p) if m == 'GET' else who.post(p))[0]
+bad = [(m, p) for m, p in paths if p not in OPEN and ask(con_, m, re.sub(r'\{[^}]+\}', '1', p)) not in (403, 422)]
+check('contributor: users, system, maintenance, share links and BIN refused', not bad and len(paths) > 30, bad)
+bad = [(m, p) for m, p in paths if m == 'GET' and p in OPEN and ask(con_, m, p) != 200]
+check('contributor: the other settings open', not bad, bad)
+bad = [(m, p) for m, p in paths if ask(rd, m, re.sub(r'\{[^}]+\}', '1', p)) not in (403, 422)]
+check('reader: no settings at all', not bad, bad)
+nav = con_.get('/settings')[1]
+check('contributor: menu without the closed pages', not re.search(r'/settings/(users|diagnostics|log|activity|options|shares|maintenance|bin)', nav) and '/settings/themes' in nav and 'id="activity"' not in nav)
+bad = [p for p in ('/new', f'/w/{pub}', f'/w/{pub}/files', f'/w/{pub}/delete', f'/w/{pub}/cover', f'/w/{pub}/main', '/share') if con_.post(p, title='x', type='book', file_id=1)[0] != 403]
+check('contributor: no editing of catalog records, no sharing', not bad, bad)
+check('import folder cannot be processed by a contributor', con_.post('/settings/imports', action='folder')[0] == 403)
+
+# hidden records stay unknown to contributors, whatever page or action
+def put(sql, *a):
+    with con:
+        return con.execute(sql, a).lastrowid
+h = put("INSERT INTO works(citekey,type,title,authors,form,visibility,needs_review,notes) VALUES (?,'personal',?,?,'non-fiction','hidden',1,'')", f'h{tag}', f'Zzhidden{tag}', json.dumps([f'Zzhid{tag}, Ana Maria', f'Zzhid{tag}, Ana M.']))
+hf = put("INSERT INTO files(path,name,ext,filetype,size,missing,date_added) VALUES (?,?,'pdf','pdf',1,1,'2026-01-01')", f'Personal/zzhid{tag}.pdf', f'zzhid{tag}.pdf')
+put("INSERT INTO work_files(work_id,file_id,role) VALUES (?,?,'primary')", h, hf)
+uf = put("INSERT INTO files(path,name,ext,filetype,size,missing,date_added) VALUES (?,?,'pdf','pdf',1,0,'2027-01-01')", f'Personal/zzfree{tag}.pdf', f'zzfree{tag}.pdf')
+ht = put('INSERT INTO tags(name) VALUES (?)', f'zztag{tag}'); put('INSERT INTO work_tags VALUES (?,?)', h, ht)
+seen = lambda who: {p: bool(re.search(rf'zz\w*{tag}', who.get(p)[1], re.I)) for p in
+                    (f'/settings/review?q={tag}', '/settings/missing', '/settings/unlinked', '/settings/tags', f'/settings/authors?q=zzhid{tag}', '/export/files.csv', f'/settings/catalog/bulk?type=personal')}
+# the filter field repeats the search itself, so look at the results only
+strip = lambda who: {**seen(who), f'/settings/review?q={tag}': f'title_{h}"' in who.get(f'/settings/review?q={tag}')[1], f'/settings/authors?q=zzhid{tag}': 'name="variant"' in who.get(f'/settings/authors?q=zzhid{tag}')[1]}
+check('administrator finds them all', all(strip(admin).values()), strip(admin))
+check('contributor finds none', not any(strip(con_).values()), strip(con_))
+con_.post('/settings/review', action='delete', w=h); con_.post('/settings/review', action='ok', w=h)
+con_.post('/settings/catalog/bulk', ids=h, confirm='DELETE'); con_.post('/settings/catalog/missing', file_id=hf); con_.post('/settings/catalog/unlinked', action='bin', file=uf)
+check('attaching to a hidden record refused', 'err=1' in con_.post('/settings/catalog/unlinked', action='attach', file=uf, work_id=h)[2])
+check('actions on hidden records do nothing', one('SELECT needs_review FROM works WHERE id=?', h)[0] == 1 and one('SELECT 1 FROM files WHERE id=?', hf) and one('SELECT 1 FROM files WHERE id=?', uf)
+      and not one('SELECT 1 FROM work_files WHERE file_id=?', uf))
+pv = one("SELECT id, title FROM works WHERE visibility='public' AND needs_review=0 ORDER BY id DESC LIMIT 1")
+put('UPDATE works SET needs_review=1 WHERE id=?', pv[0])
+con_.post('/settings/review', action='apply', w=pv[0], set_vis='hidden')
+check('a contributor cannot hide a record', one('SELECT visibility FROM works WHERE id=?', pv[0])[0] == 'public')
+con_.post('/settings/review', action='ok', w=pv[0])
+check('...but reviews it', one('SELECT needs_review FROM works WHERE id=?', pv[0])[0] == 0)
+for q, a in (('works WHERE id=?', h), ('work_files WHERE work_id=?', h), ('work_tags WHERE work_id=?', h), ('tags WHERE id=?', ht), ('files WHERE id=?', hf), ('files WHERE id=?', uf)):
+    put('DELETE FROM ' + q, a)
 
 # sending files
 fname = f'Testauthor - 2020 - Quillwort Notes {tag}.txt'
 body = (f'Quillwort notes {tag}. ' * 40).encode()
 c, d = con_.upload(fname, body)
-check('contributor upload accepted, no record number given', (c, d) == (200, {'submitted': True}), (c, d))
+check('contributor upload accepted', c == 200 and list(d) == ['work'], (c, d))
 want = f"{names['contributor']} - {fname}"
 check('file in _IMPORT with the username in front', os.path.isfile(os.path.join(imp_dir, want)), os.listdir(imp_dir))
 check('no leftovers', not [x for x in os.listdir(imp_dir) if x.endswith('.part')])
@@ -117,11 +159,30 @@ for _ in range(90):
 first = [r for r in rows if r['orig_name'] == fname][0]
 w = one('SELECT * FROM works WHERE id=?', first['work_id'])
 check('analysis ignores the prefix', 'Testauthor' in w['authors'] and w['title'].startswith('Quillwort'), dict(w))
-check('record is pending, invisible to the contributor', w['visibility'] == 'pending' and con_.get(f"/w/{w['id']}")[0] == 404)
+check('record is pending, open to the contributor, not to a reader', w['visibility'] == 'pending' and con_.get(f"/w/{w['id']}")[0] == 200 and rd.get(f"/w/{w['id']}")[0] == 404)
+ed = con_.get(f"/w/{w['id']}?edit=1")[1]
+check('the contributor edits an import, without notes and visibility', 'id="edit-form"' in ed and 'name="notes"' not in ed and 'name="hidden"' not in ed and 'h-hist' not in ed, [x for x in ('id="edit-form"', 'name="notes"', 'name="hidden"', 'h-hist') if x in ed])
+put('UPDATE works SET notes=? WHERE id=?', 'kept ' + tag, w['id'])
+c, _, _ = con_.post(f"/w/{w['id']}", title=w['title'], authors='Testauthor, Ana', year='2021', type='report', form='non-fiction', notes='changed', hidden='on')
+x = one('SELECT * FROM works WHERE id=?', w['id'])
+check('saved; notes and visibility as they were', c == 200 and x['year'] == 2021 and x['notes'] == 'kept ' + tag and x['vis_after'] == 'public', dict(x))
+hide = one("SELECT id FROM works WHERE visibility='hidden' LIMIT 1")
+if hide:
+    was = one('SELECT warnings FROM imports WHERE id=?', first['id'])[0]
+    put('UPDATE imports SET warnings=? WHERE id=?', json.dumps([f'!exact copy of a file in record {hide[0]}', '!exact copy of the unlinked file Personal/zz.pdf', f'!probably the same work as record {pub} (title)']), first['id'])
+    for where in ('/settings/imports', f"/w/{w['id']}"):
+        t, a = con_.get(where)[1], admin.get(where)[1]
+        check(f'warnings about hidden records only for administrators: {where[:9]}', f'in record {hide[0]}' not in t and 'Personal/zz' not in t and f'as record {pub}' in t and f'in record {hide[0]}' in a)
+    put('UPDATE imports SET warnings=? WHERE id=?', was, first['id'])
+put("UPDATE works SET vis_after='hidden' WHERE id=?", w['id'])
+con_.post('/settings/imports', action='approve', id=first['id'])
+check('an import proposed as hidden is not for contributors', con_.get(f"/w/{w['id']}")[0] == 404 and f"/w/{w['id']}\"" not in con_.get('/settings/imports')[1] and one('SELECT state FROM imports WHERE id=?', first['id'])[0] == 'ready')
+check('the edit form keeps an import hidden', re.search(r'name="hidden" checked', admin.get(f"/w/{w['id']}?edit=1")[1]) is not None)
+put("UPDATE works SET vis_after='public' WHERE id=?", w['id'])
 check('Imports says who sent it', f"sent by {names['contributor']}" in admin.get('/settings/imports')[1])
 admin.post('/settings/imports', action='folder')
 check('processing the folder does not queue them twice', one('SELECT count(*) FROM imports WHERE created_by=?', names['contributor'])[0] == 4)
-admin.post('/settings/imports', action='approve', id=first['id'])
+con_.post('/settings/imports', action='approve', id=first['id'])        # by the contributor
 for _ in range(40):
     if not one('SELECT 1 FROM imports WHERE id=?', first['id']):
         break
