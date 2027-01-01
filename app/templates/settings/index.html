@@ -2,7 +2,7 @@
 {% block heading %}Overview{% endblock %}
 {% block body %}
 <section class="sec">
-  <div class="stats">
+  <div class="stats boxed">
     <a href="/all"><span class="n num">{{ '{:,}'.format(stats.works) }}</span><span>Records</span></a>
     {% if can('s_review') %}<a href="/settings/review"><span class="n num">{{ scount.review }}</span><span>Need review</span></a>{% endif %}
     {% if can('private') %}<a href="/all?vis=hidden"><span class="n num">{{ stats.hidden }}</span><span>Hidden records</span></a>{% endif %}
@@ -18,6 +18,8 @@
 {% if act %}
 <section class="sec act" id="activity">
   <h2>Activity</h2>
+  <div class="panels">
+  <div class="panel wide">
   <form class="auto act-tools" method="get" action="/settings#activity">
     <div class="ctl-row"><label class="small" for="ap">Period</label><select id="ap" name="period">{% for k, l in act.periods %}<option value="{{ k }}" {% if k == act.period %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
     <div class="ctl-row"><label class="small" for="aw">User</label><select id="aw" name="user"><option value="">All users</option>{% for u in act.users %}<option {% if u == act.user %}selected{% endif %}>{{ u }}</option>{% endfor %}{% if act.user and act.user not in act.users %}<option selected>{{ act.user }}</option>{% endif %}</select></div>
@@ -36,13 +38,14 @@
     <details class="chart-tbl"><summary>Show as a table</summary>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>{{ act.step|capitalize }}</th><th class="num">Changes</th></tr></thead><tbody>{% for b in act.bars|reverse if b.n %}<tr><td>{{ b.label }}</td><td class="num">{{ fmt(b.n) }}</td></tr>{% endfor %}</tbody></table></div></details>
   </figure>
-  <div class="act-two">
+  </div>
     {% for title, rows in (('By kind', act.kinds), ('By user', act.people)) %}{% set most = rows[0][1] %}
-    <figure class="chart"><figcaption><b>{{ title }}</b></figcaption>
+    <figure class="chart panel"><figcaption><b>{{ title }}</b></figcaption>
       <ul class="hbars">{% for name, n in rows %}<li><span class="name">{% if title == 'By user' %}<a href="/settings/activity?user={{ name|urlencode }}" title="Activity history of {{ name }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</span><span class="bar"><i style="width:{{ (100 * n / most)|round(2) }}%"></i></span><span class="num">{{ fmt(n) }}</span></li>{% endfor %}</ul></figure>
     {% endfor %}
+  {% else %}<p class="balloon">No changes in this period.</p>
+  </div>{% endif %}
   </div>
-  {% else %}<p class="balloon">No changes in this period.</p>{% endif %}
 </section>
 {% endif %}
 {% endblock %}

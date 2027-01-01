@@ -199,9 +199,11 @@ act = lambda **k: admin.get('/settings?' + urllib.parse.urlencode(k))[2]
 n = lambda q, *a: one('SELECT count(*) FROM audit WHERE ' + q, *a)[0]
 check('activity: all of it', num(act(period='all')) == n('1'), (num(act(period='all')), n('1')))
 check('activity: last 7 days', num(act(period='7')) == n("at >= date('now','-6 days')"))
-for per, bars in (('7', 7), ('30', 30), ('365', 12)):
+for per, bars in (('24h', 24), ('7', 7), ('30', 30), ('365', 12)):
     t = act(period=per); tips = [int(x.replace(',', '')) for x in re.findall(r'class="tip"><b>([\d,]+)<', t)]
-    check(f'activity: {per} days, {bars} bars that add up', len(tips) == bars and sum(tips) == num(t), (len(tips), sum(tips), num(t)))
+    check(f'activity: period {per}, {bars} bars that add up', len(tips) == bars and sum(tips) == num(t), (len(tips), sum(tips), num(t)))
+check('activity: last 24 hours, by hour', num(act(period='24h')) == n("at >= strftime('%Y-%m-%dT%H','now','-23 hours')") and 'per hour' in act(period='24h')
+      and num(act(period='24h', user=f'u&{tag}')) == 1)
 check('activity: one user, period', num(act(period='30', user=f'u&{tag}')) == 1 and num(act(period='all', user=f'u&{tag}')) == 2)
 check('activity: link to the history of the user', f'href="/settings/activity?user={u}"' in act(period='all'))
 check('activity: nonsense is harmless', admin.get('/settings?period=x&user=%3Cb%3E')[0] == 200 and '<b><b>' not in act(user='<b>') and 'No changes in this period' in act(user='<b>'))
