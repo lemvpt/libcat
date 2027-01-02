@@ -150,7 +150,6 @@
 
   {% else %}
     {# ------------------------------------------------ edit mode #}
-    {% if imp or w.needs_review or not w.doi and not w.isbn %}
     <section class="box fill-ref" aria-labelledby="h-fill">
       <h2 id="h-fill">Fill from reference</h2>
       <form class="ctl-row fill-form" data-url="/w/{{ w.id }}/lookup">
@@ -160,7 +159,6 @@
       </form>
       <div class="fill-out" hidden></div>
     </section>
-    {% endif %}
     <form class="form edit" method="post" action="/w/{{ w.id }}" id="edit-form"{% if loss %} data-loss="{{ loss }}"{% endif %}>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <section class="fs" aria-labelledby="e-title"><h2 id="e-title">Title</h2>
