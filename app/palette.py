@@ -9,8 +9,8 @@ DEFAULT = '#ff3c00'       # new users, the shared yearly login and the sign-in p
 BLUE = '#00a8f0'          # the colour before users could choose; its shades were picked by hand
 HEX = re.compile(r'#[0-9a-f]{6}')
 # the backgrounds and grays that go with DEFAULT, by CSS name; other colours keep their lightness and change their hue
-LIGHT = {'bg': '#faf8f4', 'soft': '#f2efe9', 'hair': '#e4e0d8', 'faint': '#8a8680', 'muted': '#635f5a', 'fg': '#383735', 'sel': '#4b4a4e', 'grip': '#4b4a4e'}
-DARK = {'bg': '#151417', 'soft': '#1d1c20', 'hair': '#2c2a2f', 'faint': '#8d8a93', 'muted': '#b2afb6', 'fg': '#efedf1', 'sel': '#626167', 'grip': '#a5a4aa'}
+LIGHT = {'bg': '#faf8f4', 'soft': '#f2efe9', 'hair': '#e4e0d8', 'edge': '#8c8881', 'faint': '#8a8680', 'muted': '#635f5a', 'fg': '#383735', 'sel': '#4b4a4e', 'grip': '#4b4a4e'}
+DARK = {'bg': '#151417', 'soft': '#1d1c20', 'hair': '#2c2a2f', 'edge': '#706d76', 'faint': '#8d8a93', 'muted': '#b2afb6', 'fg': '#efedf1', 'sel': '#626167', 'grip': '#a5a4aa'}
 TINT = .8                 # how strongly the hue shows; 1 is as much as in the default
 FULL = .1                 # a highlight colour with less chroma than this (OKLCH) tints less, down to none for a gray
 
